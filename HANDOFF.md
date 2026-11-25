@@ -1382,3 +1382,29 @@ QX_SDK=/tmp/qx_build/sdk2 bash patch/build_flat.sh
 1. 若继续动态验证：先修 App 启动自退（抓 `zprotect` 解包后第一个 `System.exit` 调用栈），或换真机跑一次「榨干Ta」拿新样本。
 2. 若转向披露：主文档 §2 的 flow 表 + §8 合规边界可直接作为给校方/青果的材料骨架（去掉 token/uuid）。
 3. AVD 已按用户要求关闭（见本轮末尾操作）。
+
+---
+
+## 2026-11-25 · `newBjkb` 实测失效确认 + 课表树状展开可行性与复杂度/性能定量评估
+
+记录时间：2026-11-25T12:43:00+08:00。触发：用户询问在觅Ta 失效、查同学可用的当下，能否通过「自己课表 → 同学 → 同学课表 → 他课同学…」树状展开曲线救活觅Ta；随后补充反馈 `newBjkb`（班级课表）实测同样「转圈后无数据，只有空白」，要求更新文档并派 subagent 评估树状拓扑查人的复杂度、并发与终端性能要求。
+
+### 一、操作与证据核验
+
+- 只读复核 `454` 明文源码：`newBjkb/a.java`、`NewBjkbActivity.java`、`BjkbDetailActivity.java`、`Home_F.java`、`frame/a.java`（KebiaoUtil）、`w8/b.java`、`da/b.java`、`t9/m.java`、`t9/c1.java`、`NDKTools.java`、`ba/b.java`、`t9/a.java`、`BaseApplication.java`、`okhttp3/Dispatcher.java` 及 `server_no_data` 资源（`0x7f1003ea` =「服务器无相关信息」）。
+- 派 `research` subagent（`d3d1fc9a-0528-4c38-843b-8e6a0b75f851`）做纯只读建模与本机数据结构尺寸测算（未联网、未改码、未发请求）。
+- 更新 `analysis/觅Ta故障诊断2026-11.md`（新增 §4.4 与 §4.5）与 `CLAUDE.md`（关键端点补充 `newBjkb` 实测结论）。
+
+### 二、结论摘要
+
+1. **`newBjkb`（班级课表）实测失效，更短旁路封死**：静态上 `t9/b1.java:1049-1054` → `newBjkb/a.java:302-323`（`getKb&step=bjlb`）→ `BjkbDetailActivity` → `Home_F$x` `bjkb` 分支（`:1727-1737` 原样保留 `classmatesList`）本比课表 BFS 更短；但用户实测该路径同样转圈后只有空白（未抓包定卡点；静态可对应 `newBjkb/a.java:385-398` 空 `resultSet` 渲染 0 行、`da/b.java:354-356` 空体或 `BjkbDetailActivity.java:593` 空 `callbackError`）。
+2. **树状展开不能曲线救活觅Ta**：原版受 `w8/b` 门禁 + `Home_F$x` `tdkb` 丢名单（`:1704-1713`）阻断，且服务端对全校任意非本人 `skbj` 是否放行 `skbjmc` 仍未证实；就算单跳通，也存在孤立小班/空课表/教师盲区、缺 `jg`（籍贯）字段，且自动化扩查触及未授权批量采集 PII 红线。
+3. **树状拓扑复杂度、并发与终端性能结论（详见 `analysis/觅Ta故障诊断2026-11.md` §4.5）**：
+   - 无去重树 $O((\bar{k}\bar{m})^d)$ 在 $d=2\text{--}3$ 爆炸；二分图去重 BFS 下界 $R_{\min} \ge |V|(1+\bar{k}/\bar{m})$（1–4 万学生约 **1.27万–4.80万次请求**、**86–380 MB 双向流量**）。
+   - **移动端 App 直跑工程不可行**：OkHttp `Dispatcher` 锁死同主机最大并发 `5`，主线程同步双 RSA（`NDKTools:172,178` → `t9/c1.java`）+ 主线程 3–6 次 JSON 解析/正则，且驻留 `CourseBean`/`JSONObject` 达 `624 MB – 1.15 GB` 必突破 `256–512 MB` 堆上限 OOM（`ACache` 亦有 50 MB 上限与 32 位 `hashCode()` 碰撞风险）。
+   - **PC 端流式 + SQLite**（实测 1k 生/10k 边带倒排索引约 `1.10 MB`，4 万生约 `50–80 MB`，内存 `< 50 MB`）虽在算力存储上可行，但受教务 Tomcat 并发承压及合规红线禁止。
+
+### 三、下一步
+
+1. 如需为 `newBjkb` 空白定性（区分 `bjlb` 空数组/0B 空体 vs 无权限 vs `BjkbDetailActivity` 空体），可在本人账号下按 `实操手册.md` 单次抓包确认。
+2. 维持合规红线：不实施树状自动化扩查；继续仅针对本人及已授权范围做诊断与披露材料整理。
