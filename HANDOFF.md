@@ -1408,3 +1408,38 @@ QX_SDK=/tmp/qx_build/sdk2 bash patch/build_flat.sh
 
 1. 如需为 `newBjkb` 空白定性（区分 `bjlb` 空数组/0B 空体 vs 无权限 vs `BjkbDetailActivity` 空体），可在本人账号下按 `实操手册.md` 单次抓包确认。
 2. 维持合规红线：不实施树状自动化扩查；继续仅针对本人及已授权范围做诊断与披露材料整理。
+
+
+---
+
+## 2026-11-26 · 越权风险与权限边界排查清单成文（提交校方前合规底稿）
+
+记录时间：2026-11-26T12:24:00+08:00。触发：用户要求派 subagent 将排查出的可能涉及越权的问题详细记录到文档，待本人验证通过后提交校方，并指定模型保持 `gemini-4-hydrogen-xhigh`。
+
+### 一、操作与产出
+
+- 派发 subagent `Access Control Audit Documenter`（`44f261f9-6b9f-4138-b981-d757de003a2d`，`type=self`，模型 `gemini-4-hydrogen-xhigh`；首轮因额度耗尽与单次长输出流式 `unexpected EOF` 中断，额度恢复后采用分段写入完成）全量复核 454 明文源码与项目既有基线文档，撰写 **`analysis/越权风险与权限边界排查清单.md`**（211 行，脱敏版）。
+- 主会话全文复核新文档并校验：
+  - 修正第 46/153 行对 `改版.apk` 掏空门禁类的描述，与 `CLAUDE.md` 对齐为 5 个 UI 类（`TeaInfoActivity`、`ClassmateInfoActivity`、`TdkbActivity`、`MitaNewActivity`、`MitaNewListActivity`）+ `a2/a.java`（454 对应 `e2/a.java`）；
+  - 复核全篇无明文口令、AES 密钥/IV、测试账号明文、真实 PII、可用攻击脚本及禁用符号；
+  - 同步在 `CLAUDE.md`「合规边界」节新增指针。
+
+### 二、核心文档内容（三层口径严格区分）
+
+1. **分类 A（已实证水平越权 / 弱会话绑定）**：
+   - **A1**：`baseInfoServlet?step=other` 在目标 `state=0` 仍下发 18 键宽行学术信息；`getMITA` 纯客户端拦截，且点名适配器 `w8/c.java`（`DianMingCyListActivity`）漏检 `getMITA`、`ClassmateInfoActivity` / `TeaInfoActivity` 异常处理 fail-open（`z10 = true`）。
+   - **A2**：`xkljms="0"` 直连 `{jw_url}/wap/*.action`（`ba/b.y()`）剥离平台 `token`/`uuid`/`xqerSign`/Cookie 仅发 `param`/`param2`；`mycourseschedule.action` 本人账号已测免会话可查，跨人/跨班服务端归属校验待验证。
+2. **分类 B（本轮静态新发现 · 待本人/授权号单次合规核验）**：
+   - **B1**：`JskbActivity` → `JskbDetailActivity` → `frame/a.java` `"jskb"` → `Home_F.I0()`（`MySkbjxsmc.action`）在客户端保留 `classmatesList`（区别于 `tdkb` 强制置空 `"[]"`），需核查 `STU` 能否藉公开教师课表下钻非本人所选教学班名单。
+   - **B2**：`XyqJxzyNewActivity` + `b8/b.java` + `b8/a.java` 同课资源已读/未读明细（`ZyckztBean`）在客户端按 `usertype` 切换 Bean 并对 `STU` 设 `f5185m` 为 `GONE(8)` 隐藏，发包在 `KDVmp` `native`，待单次抓包核查服务端角色校验。
+   - **B3**：`CourseDetailActivity`（`native onCreate`）分流及 `t9/b1.java` 所涉 14 个 `TEA` 管理控制台类（签到/点名 `SkdmTeaActivity`/`DianMingCyListActivity`/`JskqNewActivity`/`TeaKqcxActivity`/`DjkqActivity`、课堂表现 `KtbxTeaActivity`/`KtbxBjxsActivity`/`JxgcKtbxActivity`、平时成绩 `PscjXslbActivity`、随堂反馈 `StfkCkXslbActivity`/`StfkCkNewActivity`/`StfkDetailActivity`、直播成员 `JxgcZbktActivity`/`StudentListActivity`）均带 `KDVmp` 加固（另 `assets/vendorOt.json` 明文可见 `oriSkqd` 18 个 `step`），结合 `ba/b.java` 传客户端自报 `userId`/`usertype` 的模式，待单次合规抓包提取协议并核实服务端 RBAC。
+   - **B4**：`newBjkb/a.java:309` 传带 `xxdm_` 前缀 `userId` + `BjkbDetailActivity$h` 空 `callbackError` 实测空白，待区分「服务端已拦截 `STU`」vs「客户端参数 bug」。
+3. **分类 C & D**：
+   - **C1/C2**：454 `BaseApplication.z()`（L1035–1063）挂载空 `X509TrustManager`（`i`/`n`）与恒真 `HostnameVerifier`（`j`），`AndroidManifest.xml` / `network_security_config.xml` 全局 `cleartextTrafficPermitted="true"`，客户端可重打包实证与 `WRITEUP.md` 脱敏索引。
+   - **D1–D7（已排除伪线索）**：`JsjyActivity:91`（2019 本地假数据）、`CkbjryActivity`（班级荣誉）、`r3/a`（报修）、`KxjsActivity`（空教室）、`CkActivity`（蹭课无名单）、`wsxk/zx/SkbjActivity`（仅教学班与教师简介）、`10423/zghydx` `m8/b` `"getMt"`（课程替代）。
+4. **验证清单与整改建议（§六–§七）**：列出 6 项仅限本人/显式互测授权账号单次只读抓包实验与对应的校方网关/厂商服务端/客户端修复建议。
+
+### 三、下一步
+
+1. 按 `analysis/越权风险与权限边界排查清单.md` §六清单，在**仅限本人账号或显式互测授权测试号**范围内逐项做单次只读抓包定性（不枚举、不留存他人 PII）。
+2. 根据实测结果将确认成立项整理为正式漏洞/整改报告提交校方及青果厂商。
