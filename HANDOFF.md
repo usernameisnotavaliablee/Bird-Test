@@ -1459,3 +1459,29 @@ QX_SDK=/tmp/qx_build/sdk2 bash patch/build_flat.sh
 ### 二、下一步
 
 1. 按文档第六节 6 项清单执行本人/双方授权测试号单次只读抓包核验，填写实测结果后呈交校方与厂商。
+
+
+---
+
+## 2026-11-28 · 课表本地缓存与冷启动离线查询：全量侦察、需求定界与 GPT 交接
+
+记录时间：2026-11-28T23:28:00+08:00。触发：用户发起 `/swarm /goal` 实现「自己课表首次查询后本地缓存，后续查询免等待且冷启动免等服务器即可查缓存课表」，因 5 小时限额将耗尽（`gemini-4-hydrogen-xhigh` 剩余 27%），现收口进度交接给 GPT 续接施工。
+
+### 一、Swarm 进度（当前工作区零改码，HEAD 仍为 `e6c9216`）
+
+- `docs-build-auditor`（已完成）：盘点全量文档、`patch/` 最新代码与构建链；验证 `qx-454-probe-roster.apk` ≡ `qx-454-probe.apk`（74,201,251 B，SHA-256 `8efdf122...`），证实可从 `最新版.apk` + `analysis/latest/unpacked/plain/` 从零等价重建；发现 6 处构建/清单缺陷（含 `AndroidManifest.xml` 重复 `qx.Boot` provider 与 `build_probe.sh` 漏调 `patch_roster.py`）；确认 `/tmp/qx_build` 已清理，`/Users/mac/Desktop/kit_assistant/dsh-vm/sdk` 缺 `build-tools` 与 `android-33`。
+- `timetable-cache-tracer`（已完成）：追完 `Home_F`（今日课表）与 `WeekCourseFragment`（周课表）全链路及 `da.b`/`t9.a`/`ca.f`/`v9.a`/`t9.m`/`t9.l0` 精确 DEX 符号（注意 `Lda/b$e;` DEX 名为 `a/b`）；定位现版慢/断网失效 8 项根因（`BaseApplication.T0` 恒 `true`、`ACache` 命中仍弹 `g5.b` + 500ms `CountDownTimer`、`Home_F.i1()` 每日注日期致缓存键失效、`v9.a.c` 早退致 TTL<=1 不写盘、`ca.f.a/e` 跨期删缓存、`da.b` 吞断网异常致直连模式 `kbdetail_bz_1` 卡死渲染、`t0()` 先 `removeAllViews()` 致白屏、`android.KBLIST/JRKB` 仅 Widget 读）。
+- `coldstart-flow-tracer`（#6/#12 完成，第 3 轮收尾中）：查明 `LogoImageActivity`/`Main` 外部方法 `KDVmp` `native` 但内部类全纯 Java；`xb.b`（`wapCheckVersion.jsp`）无短超时会回落 30s 单例；定位全部踢回登录/清缓存点（`BaseApplication.F/C`、`LogoImageActivity$a/$b/$p`、`Main$t`）并与 `SetActivity$k` 显式退登路径隔离；给出 `t9.i0.c` 安全联网判定与 `BaseApplication.R` 提前水合方案。
+
+### 二、用户已确认的 5 项设计决策（A1–A5）
+
+1. **A1（刷新策略）**：**秒开本地缓存 + 后台静默拉新（SWR）**——命中即 0ms 无转圈渲染，后台静默拉新仅在语义内容变化（排除 `updatetime`）时刷新 UI/缓存，断网/超时保留旧缓存。
+2. **A2（缓存范围）**：首次查询后**按限速（≥3s/次）后台预缓存本学期 `1..maxzc` 全部周次**。
+3. **A3（冷启动路径）**：**双路径**——(a) 短路 `wapCheckVersion`/登录阻塞与异常清缓存，秒进官方 `Main` 读缓存；(b) 新增桌面 Shortcut（`res/xml/shortcuts.xml`）与独立极简纯 Java 页 `qx.OfflineTimetableActivity`（彻底跳过 `LogoImageActivity` 原生开屏）。
+4. **A4（构建基线）**：合入 **`probe-roster` 版**并修复重复 `qx.Boot` 及构建脚本缺陷。
+5. **A5（构建与验证）**：允许提权复用 `/Users/mac/Desktop/kit_assistant/dsh-vm/sdk` 与 `.avd-sandbox`/真机实测。
+
+### 三、详细交接报告与下一步
+
+- 完整施工蓝图、精确类名/方法签名与 5 项验收矩阵见会话交接报告：`/Users/mac/.gemini/antigravity/brain/3a2dbb33-8cfd-4e31-a554-99d6c8572bdb/gpt_handoff_report.md`。
+- 下一步：① 提权补齐 `sdk2`（`build-tools 33.0.2` + `android-33`）并写统一幂等构建脚本；② 在 `patch/src/qx/` 实现 `TimetableStore` / `CacheHooks` / `TimetablePrefetcher` / `OfflineTimetableActivity` 与极简 smali/清单/资源补丁；③ 编包并实机/AVD 验证五大场景。
