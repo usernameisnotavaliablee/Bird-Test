@@ -2,16 +2,15 @@
 
 > 本文件是给后续会话/代理的**第一入口**。工作区详细规范见 `CLAUDE.md`。
 
-## 断点续接（最重要）
+## 断点续接
 
-**先读 `HANDOFF.md` 全文** —— 它是实时工作交接日志，含当前断点、已完成证据、恢复核查清单。
-当前断点（2026-09-06 封存）：主线 = 「查他人接口响应解析面深挖」，恢复入口 = HANDOFF.md 末尾「恢复后核查清单」8 项 + 「终端重启前最终快照」节。
+先读 [HANDOFF.md](HANDOFF.md)，再按入口读取当前状态、执行日志与历史索引。旧快照不是当前任务；以用户最新要求和工作区证据为准。
 
 ## 工作流约定（用户指定）
 
-1. **每步操作追加记录到 `HANDOFF.md`**（时间戳、操作、文件、结论、下一步）。
-2. **每次更改立即 `git commit`**（中文 message）；大的反编译产物被 `.gitignore` 排除时，只 commit HANDOFF/文档/脚本，产物路径记入 HANDOFF。
-3. 并行深挖任务**拆给 subagents** 执行，避免主会话上下文爆炸 / API 超长报错。
+1. 每步操作追加到 [执行日志](docs/handoff/EXECUTION_LOG.md)：时间戳、操作、文件、结论、下一步；当前状态变化时同步更新 [当前状态](docs/handoff/CURRENT_STATE.md)。
+2. 每次更改立即 `git commit`（中文 message）；被 `.gitignore` 排除的大产物只记路径，提交可跟踪文档与脚本。
+3. 并行深挖任务拆给 subagents，避免主会话上下文爆炸。
 
 ## 工作区速览
 
@@ -22,7 +21,7 @@
 
 ## 关键技术备忘
 
-- 最新版业务代码在内嵌 `assets/origin.apk` 的 5 个 dex；反编译必须用 **`analysis/latest/origin_repaired_nomap/`**（map-list 置零变体），用 `origin_repaired` 会让 jadx `BufferUnderflowException` 全空。
+- 452/454 加固 payload 先离线解密，再分析明文；旧 `origin_repaired_nomap` 路线已被取代。详见 `CLAUDE.md`。
 - jadx 参数：`jadx -d <out> --show-bad-code --no-res <dex>`。
-- 觅Ta 旧 4 类（TeaInfoActivity/TdkbActivity/MitaNewActivity/MitaNewListActivity）在最新版已被官方删除。
+- 旧「454 的觅Ta 四类已删除」结论证据不足，已被后续证据纠正；按需查历史索引。
 - 三层口径分开论证：**展示面 / 解析面（Bean 字段集，Gson 反射不写 getter）/ 下发面**。

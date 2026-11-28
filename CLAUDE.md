@@ -6,15 +6,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 「喜鹊」是 **APK 逆向对比分析工作区**。三份 APK（版本序：改版 2.6.435 < 原版 2.6.452 < 最新版 2.6.454）：拆解 `改版.apk` 与 `原版.apk` 定位改版的实质改动；对官方 `最新版.apk` 评估「注入觅Ta 改动」的可行性。分析分两阶段：
 - **静态分析**（主体已完成）：结论见下「已确认的总体结论」与 `analysis/` 下三份深度文档。
-- **动态验证**（当前主线）：实机抓包实测 `baseInfoServlet?step=other`（查同学）与 `wapController.jsp?step=GetTeaResume`（教师简历）服务端下发**宽行还是窄行**，为漏洞报告定性。执行手册 = 根目录 `实操手册.md`。
+- **动态验证**：历史验证和未完成事项见交接文档；当前任务及授权范围以 `HANDOFF.md` 和用户最新要求为准。
 
 所有分析产物在 `analysis/` 下，工具脚本在 `analysis/tools/`。
 
 ## 会话入口与工作流（续接先读）
 
-- **断点续接第一入口 = `HANDOFF.md` 全文**：实时工作交接日志（按时间追加），含当前断点、已坐实证据、下一步与恢复核查清单。`AGENTS.md` 是给代理的速览入口。
-- 用户指定工作流：① 每步操作**追加记录到 `HANDOFF.md`**（时间戳/操作/文件/结论/下一步）；② 每次更改**立即 `git commit`**（中文 message）；③ 并行深挖任务拆给 subagents，避免主会话上下文爆炸。
-- 反编译产物被 `.gitignore` 排除（`/最新版/`、`analysis/original|modified|latest|captures/`），只入库文档/脚本/对比 JSON；产物路径记入 HANDOFF。`analysis/captures/` 抓包明文含 PII+token，**绝不能入库**。
+- **断点续接第一入口 = `HANDOFF.md`**：依入口读取当前状态；按需查执行日志和历史索引。`AGENTS.md` 是代理速览入口。
+- 用户指定工作流：① 每步操作追加到 `docs/handoff/EXECUTION_LOG.md`（时间戳/操作/文件/结论/下一步），状态变化同步更新 `docs/handoff/CURRENT_STATE.md`；② 每次更改立即 `git commit`（中文 message）；③ 并行深挖任务拆给 subagents。
+- 反编译产物被 `.gitignore` 排除（`/最新版/`、`analysis/original|modified|latest|captures/`），只入库文档/脚本/对比 JSON；产物路径记入执行日志。`analysis/captures/` 抓包明文含 PII+token，**绝不能入库**。
 
 ## 已确认的总体结论（分析起点）
 
@@ -58,7 +58,7 @@ analysis/
 
 `embedded_origin_*` 与 `modified/*_rawnames` 用于对比「改版内嵌的原包」vs「改版」，以确认内嵌包是改版改造前的真实底包。
 
-根目录文档：`HANDOFF.md`（交接日志，续接第一入口）、`AGENTS.md`（代理速览入口）、`实操手册.md`（实机抓包手册）、三份 APK（`原版.apk` / `改版.apk` / `最新版.apk`）。
+根目录文档：`HANDOFF.md`（续接第一入口）、`AGENTS.md`（代理速览入口）、`实操手册.md`（实机抓包手册）、三份 APK（`原版.apk` / `改版.apk` / `最新版.apk`）。
 
 ## 对比方法论
 
@@ -151,7 +151,7 @@ analysis/
 - **觅Ta「按条件查找」2026-11-20 起不可用（实测）**：`POST {serviceUrl}/wap/wapController.jsp` 的查找 action 返回 **HTTP 200 + 零字节包体**（前置连返两次 `errcode=-3` 后客户端重发）。客户端 `da/b.java:354-356` 走 `callbackError(JsonNull)`，而 `MitaNew2Activity.java:294` / `MitaNewListActivity.java:87` 的 `callbackError` 是空实现 → 转圈后零提示。**不是接口下线**（404/errcode 对照 + 响应注入实验均证）；按 uuid 取人的链路（step=other / GetTeaResume / getKb&skbjmc）仍正常。2026-11-25 补充实测：`newBjkb`（班级课表）路径同样转圈后仅空白。完整诊断、复现与「榨干Ta / 树状展开 曲线救国」边界见 `analysis/觅Ta故障诊断2026-11.md`。
 
 ### 三层口径（方法论，Gson 场景必用）
-**展示面 / 解析面 / 下发面**分开论证：解析面（Bean 字段集）由 Gson 反射直写，**不走 getter**——「getSfzh 等 0 处调用 → 不可见」的旧结论只在展示面成立。下发面（服务端实际返回）静态不可定，只能实测（当前主线）。
+**展示面 / 解析面 / 下发面**分开论证：解析面（Bean 字段集）由 Gson 反射直写，**不走 getter**——「getSfzh 等 0 处调用 → 不可见」的旧结论只在展示面成立。下发面（服务端实际返回）静态不可定，只能通过授权实测确认。
 
 ### 合规边界（务必遵守）
 - 回放/构造请求 `otheruuid` **只填自己的 uuid**，绝不枚举他人；抓到他人数据只记键名不存值。
