@@ -1,0 +1,10 @@
+<resources>
+    <string name="open_timetable">查看课表</string>
+    <style name="OfflineTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F7F2E9</item>
+        <item name="android:statusBarColor">#F7F2E9</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#292620</item>
+        <item name="android:colorAccent">#9D422A</item>
+    </style>
+</resources>

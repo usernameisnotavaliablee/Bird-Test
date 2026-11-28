@@ -1,0 +1,8 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="timetable" android:enabled="true"
+        android:icon="@android:drawable/ic_menu_my_calendar"
+        android:shortcutShortLabel="@string/open_timetable">
+        <intent android:action="android.intent.action.MAIN"
+            android:targetPackage="qx.offline" android:targetClass="qx.offline.OfflineTimetableActivity" />
+    </shortcut>
+</shortcuts>
