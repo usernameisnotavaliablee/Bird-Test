@@ -57,6 +57,16 @@ public final class OwnWeekCache {
         public boolean matchesToday(String school, String user, String role, String semester, Date now) {
             return this.day != null && this.day.equals(dayKey(now)) && matches(school, user, role, semester, 0);
         }
+
+        Request forWeek(int week) {
+            return this.semester.isEmpty() || week < 1 || week > 60
+                    ? null : new Request(this.account, this.semester, week, null, this.generation);
+        }
+
+        boolean sameSemester(Request other) {
+            return this.account.equals(other.account) && this.semester.equals(other.semester)
+                    && this.generation.equals(other.generation);
+        }
     }
 
     public static Request request(Context context, String school, String user, String role, String semester, int week) {
@@ -101,9 +111,19 @@ public final class OwnWeekCache {
     }
 
     public static boolean rememberChanged(Context context, Request request, String displayed, String response, Date today) {
+        return store(context, request, displayed, response, today, false);
+    }
+
+    static boolean rememberWeekIfAbsent(Context context, Request request, String response, Date today) {
+        if (request == null || request.day != null || request.week == 0) return false;
+        return store(context, request, null, response, today, true);
+    }
+
+    private static boolean store(Context context, Request request, String displayed, String response, Date today, boolean onlyMissing) {
         if (request == null || response == null || response.length() > MAX_BYTES) return false;
         return withLock(context, generation -> {
             if (!request.generation.equals(generation)) return false;
+            if (onlyMissing && readWeek(context, request, today) != null) return false;
             int week = changedWeek(request, displayed, response, today);
             if (week < 1) return false;
             if (request.day != null) {
@@ -123,6 +143,17 @@ public final class OwnWeekCache {
             }
             return true;
         }, false);
+    }
+
+    static int semesterWeeks(Request request, String response, Date today) {
+        if (request == null || response == null || response.length() > MAX_BYTES) return 0;
+        try {
+            int week = changedWeek(request, null, response, today);
+            int max = integer(new JSONObject(response), "maxzc");
+            return week > 0 && max >= week && max <= 60 ? max : 0;
+        } catch (JSONException invalid) {
+            return 0;
+        }
     }
 
     public static boolean hasChanged(Request request, String displayed, String response, Date today) {

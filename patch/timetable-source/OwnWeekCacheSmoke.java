@@ -94,6 +94,13 @@ public final class OwnWeekCacheSmoke {
         OwnWeekCache.remember(context, week9, SAMPLE.replace("2026/11/01", "2026/02/30"), current);
         require(SAMPLE.equals(OwnWeekCache.read(context, week9, current)), "failed responses keep cached week");
 
+        String bounded = "{\"maxzc\":18," + SAMPLE.substring(1);
+        require(OwnWeekCache.semesterWeeks(week9, bounded, current) == 18, "use verified semester count");
+        require(OwnWeekCache.semesterWeeks(week9, bounded.replace("18", "99"), current) == 0, "reject implausible semester count");
+        require(week9.sameSemester(week9.forWeek(12)), "prefetch slots keep the same semester and login generation");
+        require(!OwnWeekCache.rememberWeekIfAbsent(context, week9, bounded, current), "prefetch cannot replace a foreground cache");
+        require(SAMPLE.equals(OwnWeekCache.read(context, week9, current)), "foreground cache survives a racing prefetch");
+
         OwnWeekCache.remember(context, home, DAILY, friday);
         require(DAILY.equals(OwnWeekCache.read(context, homeWithoutTerm, friday)), "today cache before term lookup");
         require(SAMPLE.equals(OwnWeekCache.read(context, week9, friday)), "daily response does not replace full week");
