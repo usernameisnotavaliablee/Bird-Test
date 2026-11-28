@@ -1485,3 +1485,15 @@ QX_SDK=/tmp/qx_build/sdk2 bash patch/build_flat.sh
 
 - 完整施工蓝图、精确类名/方法签名与 5 项验收矩阵见会话交接报告：`/Users/mac/.gemini/antigravity/brain/3a2dbb33-8cfd-4e31-a554-99d6c8572bdb/gpt_handoff_report.md`。
 - 下一步：① 提权补齐 `sdk2`（`build-tools 33.0.2` + `android-33`）并写统一幂等构建脚本；② 在 `patch/src/qx/` 实现 `TimetableStore` / `CacheHooks` / `TimetablePrefetcher` / `OfflineTimetableActivity` 与极简 smali/清单/资源补丁；③ 编包并实机/AVD 验证五大场景。
+
+---
+
+## 2026-11-28 · 本人课表独立离线页交付
+
+记录时间 2026-11-28T23:50:08+08:00。接手时，11 月 28 日已有提交只有 `19d74e6`。已核对第 1459 行后的旧待办和课表施工蓝图。离线页源码已由工作区备份流程记录为 `78e9258`。
+
+- `timetable/offline/` 新增独立 Android 应用 `qx.offline`、原生周视图和桌面长按快捷方式。通过系统文件选择器导入手动提供的本人课表，按学期和周次合并，原子写入应用私有目录。同周语义相同则跳过重写，格式错误保留旧缓存。
+- `timetable/export_offline.py` 复用既有课表归一化，只处理本地文件。Android 33 和 Build Tools 33.0.2 装到忽略目录。产物 `timetable/runs/offline-android/offline-timetable.apk`，验证 v2/v3 签名及对齐，清单无联网权限。
+- `tsn30`（Android 11）只读实例，飞行模式且 Wi-Fi 关闭。合成两周导入、切周、课程备注、坏文件后保留和强杀冷启通过，冷启 Activity `TotalTime=430ms`。系统确认静态快捷方式注册。选择器以键盘完成，未测真机触控。
+- 喜鹊儿主包接入、后台刷新和整学期自动预取仍待有授权的数据源与应用入口。历史蓝图中的 `probe-roster` 基线包含门禁绕过和他人名单探测，本次交付为独立应用。
+- 下一步按用户指定拆分交接入口、当前状态、执行日志和归档。
