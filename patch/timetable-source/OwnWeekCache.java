@@ -47,8 +47,11 @@ public final class OwnWeekCache {
         }
 
         public boolean matches(String school, String user, String role, String semester, int week) {
-            return this.week == week && this.semester.equals(semesterKey(semester))
-                    && this.account.equals(accountKey(school, user, role));
+            return this.week == week && matchesScope(school, user, role, semester);
+        }
+
+        public boolean matchesScope(String school, String user, String role, String semester) {
+            return this.semester.equals(semesterKey(semester)) && this.account.equals(accountKey(school, user, role));
         }
 
         public boolean matchesToday(String school, String user, String role, String semester, Date now) {
@@ -101,10 +104,9 @@ public final class OwnWeekCache {
         if (request == null || response == null || response.length() > MAX_BYTES) return false;
         return withLock(context, generation -> {
             if (!request.generation.equals(generation)) return false;
-            int week = valid(response, request.week, today);
-            if (week < 1 || sameContent(displayed, response)) return false;
+            int week = changedWeek(request, displayed, response, today);
+            if (week < 1) return false;
             if (request.day != null) {
-                if (!request.day.equals(dayKey(today))) return false;
                 JSONObject entry = new JSONObject()
                         .put("date", request.day)
                         .put("semester", request.semester)
@@ -121,6 +123,21 @@ public final class OwnWeekCache {
             }
             return true;
         }, false);
+    }
+
+    public static boolean hasChanged(Request request, String displayed, String response, Date today) {
+        if (request == null || response == null || response.length() > MAX_BYTES) return false;
+        try {
+            return changedWeek(request, displayed, response, today) > 0;
+        } catch (JSONException invalid) {
+            return false;
+        }
+    }
+
+    private static int changedWeek(Request request, String displayed, String response, Date today) throws JSONException {
+        if (request.day != null && !request.day.equals(dayKey(today))) return -1;
+        int week = valid(response, request.week, today);
+        return week < 1 || sameContent(displayed, response) ? -1 : week;
     }
 
     public static boolean sameContent(String first, String second) {

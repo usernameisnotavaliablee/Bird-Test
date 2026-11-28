@@ -6,118 +6,175 @@
 +import com.kingosoft.activity_kb_common.timetable.OwnWeekCache;
  import com.kingosoft.activity_kb_common.bean.KeBiaoReEventBusBean;
  import com.kingosoft.activity_kb_common.bean.PersonMessage;
-@@ -406,5 +407,8 @@
+@@ -406,5 +407,11 @@
          final /* synthetic */ String f24256c;
 
 -        d(JSONObject jSONObject, int i10, String str) {
 +        private final OwnWeekCache.Request ownWeekRequest;
 +
-+        d(JSONObject jSONObject, int i10, String str, OwnWeekCache.Request ownWeekRequest) {
++        private final String displayed;
++
++        d(JSONObject jSONObject, int i10, String str, OwnWeekCache.Request ownWeekRequest, String displayed) {
 +            this.ownWeekRequest = ownWeekRequest;
++            this.displayed = displayed;
              this.f24254a = jSONObject;
              this.f24255b = i10;
-@@ -414,4 +418,5 @@
+@@ -414,4 +421,5 @@
          @Override // da.b.f
          public void callback(String str) {
 +            if (this.ownWeekRequest != null && !WeekCourseFragment.this.isCurrentOwnWeek(this.ownWeekRequest)) return;
              String string;
              try {
-@@ -419,4 +424,5 @@
+@@ -419,9 +427,16 @@
                      this.f24254a.put("bz", new JSONObject(str).getJSONArray("bz"));
                      string = this.f24254a.toString();
++                    if (this.displayed != null) {
++                        WeekCourseFragment.this.updateOwnWeek(this.ownWeekRequest, this.displayed, string, this.f24255b, this.f24256c);
++                        return;
++                    }
 +                    WeekCourseFragment.this.rememberOwnWeek(this.ownWeekRequest, string);
                  } catch (JSONException e10) {
++                    if (this.displayed != null) return;
                      e10.printStackTrace();
-@@ -435,4 +441,5 @@
+                     string = this.f24254a.toString();
+                 }
+             } catch (Exception unused) {
++                if (this.displayed != null) return;
+                 this.f24254a.put("bz", new JSONArray());
+                 string = this.f24254a.toString();
+@@ -435,4 +450,6 @@
          @Override // da.b.f
          public void callbackError(Exception exc) {
++            if (this.displayed != null) return;
 +            if (this.ownWeekRequest != null && !WeekCourseFragment.this.isCurrentOwnWeek(this.ownWeekRequest)) return;
              try {
                  this.f24254a.put("bz", new JSONArray());
-@@ -463,5 +470,8 @@
+@@ -463,5 +480,11 @@
          final /* synthetic */ String f24261d;
 
 -        e(int i10, String str, String str2, String str3) {
 +        private final OwnWeekCache.Request ownWeekRequest;
 +
-+        e(int i10, String str, String str2, String str3, OwnWeekCache.Request ownWeekRequest) {
++        private final String displayed;
++
++        e(int i10, String str, String str2, String str3, OwnWeekCache.Request ownWeekRequest, String displayed) {
 +            this.ownWeekRequest = ownWeekRequest;
++            this.displayed = displayed;
              this.f24258a = i10;
              this.f24259b = str;
-@@ -488,4 +498,5 @@
+@@ -488,7 +511,12 @@
              int i15;
              int i16;
 +            if (this.ownWeekRequest != null && !WeekCourseFragment.this.isCurrentOwnWeek(this.ownWeekRequest)) return;
              v0.a(WeekCourseFragment.A0, str);
              q0.d("WeekCourseFragment");
-@@ -639,4 +650,5 @@
+             if (!com.kingosoft.activity_kb_common.ui.activity.wsxk.zx.d.f31797c.equals("0")) {
++                if (this.displayed != null) {
++                    WeekCourseFragment.this.updateOwnWeek(this.ownWeekRequest, this.displayed, str, this.f24258a, this.f24261d);
++                    return;
++                }
+                 if (this.f24261d.equals("")) {
+                     try {
+@@ -639,4 +667,5 @@
                          }
                      }
 +                    WeekCourseFragment.this.rememberOwnWeek(this.ownWeekRequest, str);
                      WeekCourseFragment.this.K0(jSONObject);
                  } catch (Exception e21) {
-@@ -655,5 +667,5 @@
+@@ -655,5 +684,5 @@
                  String strF = t9.m.f(str, str3, str4.substring(str4.indexOf("_") + 1, j0.f47325a.userid.length()), j0.f47325a.usertype.equals("TEA"));
                  if (u0.f(WeekCourseFragment.this.F).equals("0")) {
 -                    WeekCourseFragment.this.p0(strF, this.f24258a, this.f24259b, this.f24260c);
-+                    WeekCourseFragment.this.p0(strF, this.f24258a, this.f24259b, this.f24260c, this.ownWeekRequest);
++                    WeekCourseFragment.this.p0(strF, this.f24258a, this.f24259b, this.f24260c, this.ownWeekRequest, this.displayed);
                      return;
                  }
-@@ -666,4 +678,5 @@
+@@ -666,4 +695,9 @@
                  jSONObject2.put("bz", new JSONObject("{\"bz\":[]}").getJSONArray("bz"));
                  String string = jSONObject2.toString();
++                if (this.displayed != null) {
++                    WeekCourseFragment.this.updateOwnWeek(this.ownWeekRequest, this.displayed, string, this.f24258a, this.f24260c);
++                    return;
++                }
 +                WeekCourseFragment.this.rememberOwnWeek(this.ownWeekRequest, string);
                  try {
                      l0.c(WeekCourseFragment.this.T, (KeBiaoDetailBean) new GsonBuilder().registerTypeAdapterFactory(new com.kingosoft.activity_kb_common.ui.activity.zgjbxx.e()).create().fromJson(string, KeBiaoDetailBean.class), WeekCourseFragment.this.F);
-@@ -881,4 +894,5 @@
+@@ -881,4 +915,6 @@
          @Override // da.b.f
          public void callbackError(Exception exc) {
++            if (this.displayed != null) return;
 +            if (this.ownWeekRequest != null && !WeekCourseFragment.this.isCurrentOwnWeek(this.ownWeekRequest)) return;
              if (exc instanceof JSONException) {
                  WeekCourseFragment.this.L0(Boolean.TRUE, 0);
-@@ -2178,7 +2192,13 @@
+@@ -2178,13 +2214,21 @@
 
      public void I0(int i10, String str, String str2) {
--        try {
--            l0.c(this.T, (KeBiaoDetailBean) new GsonBuilder().registerTypeAdapterFactory(new com.kingosoft.activity_kb_common.ui.activity.zgjbxx.e()).create().fromJson(str, KeBiaoDetailBean.class), this.F);
--        } catch (Exception unused) {
 +        renderOwnWeek(i10, str, str2, true);
 +    }
 +
-+    private void renderOwnWeek(int i10, String str, String str2, boolean updateWidget) {
-+        if (updateWidget) {
-+            try {
-+                l0.c(this.T, (KeBiaoDetailBean) new GsonBuilder().registerTypeAdapterFactory(new com.kingosoft.activity_kb_common.ui.activity.zgjbxx.e()).create().fromJson(str, KeBiaoDetailBean.class), this.F);
-+            } catch (Exception unused) {
-+            }
++    private void writeOwnWeekWidget(String str) {
+         try {
+             l0.c(this.T, (KeBiaoDetailBean) new GsonBuilder().registerTypeAdapterFactory(new com.kingosoft.activity_kb_common.ui.activity.zgjbxx.e()).create().fromJson(str, KeBiaoDetailBean.class), this.F);
+         } catch (Exception unused) {
          }
-         if (str2.equals("")) {
-@@ -2469,4 +2489,8 @@
-
-     public void p0(String str, int i10, String str2, String str3) {
-+        p0(str, i10, str2, str3, null);
 +    }
 +
-+    private void p0(String str, int i10, String str2, String str3, OwnWeekCache.Request ownWeekRequest) {
++    private void renderOwnWeek(int i10, String str, String str2, boolean updateWidget) {
++        if (updateWidget) writeOwnWeekWidget(str);
+         if (str2.equals("")) {
+             try {
+                 JSONObject jSONObject = new JSONObject(str);
+                 this.M = jSONObject;
+-                ca.f.a(this.F, jSONObject.getString("qssj"), this.M.getString("jssj"));
++                if (updateWidget) ca.f.a(this.F, jSONObject.getString("qssj"), this.M.getString("jssj"));
+             } catch (JSONException e10) {
+                 e10.printStackTrace();
+@@ -2306,4 +2350,11 @@
+             q0(str);
+         }
++    }
++
++    @Override // androidx.fragment.app.Fragment
++    public void onDestroyView() {
++        this.ownWeekRequest = null;
++        this.displayedOwnWeek = null;
++        super.onDestroyView();
+     }
+
+@@ -2469,4 +2520,8 @@
+
+     public void p0(String str, int i10, String str2, String str3) {
++        p0(str, i10, str2, str3, null, null);
++    }
++
++    private void p0(String str, int i10, String str2, String str3, OwnWeekCache.Request ownWeekRequest, String displayed) {
          String string;
          JSONObject jSONObject;
-@@ -2505,5 +2529,5 @@
+@@ -2505,6 +2560,10 @@
          bVar.y(map);
          bVar.A(HttpManager.HTTP_GET);
 -        bVar.v(new d(jSONObject, i10, str3));
-+        bVar.v(new d(jSONObject, i10, str3, ownWeekRequest));
-         bVar.q(context, "HOME_JRKB", eVar);
+-        bVar.q(context, "HOME_JRKB", eVar);
++        bVar.v(new d(jSONObject, i10, str3, ownWeekRequest, displayed));
++        if (displayed != null) {
++            bVar.refreshOwnTimetableSilently(context, "HOME_JRKB", eVar);
++        } else {
++            bVar.q(context, "HOME_JRKB", eVar);
++        }
      }
-@@ -2551,4 +2575,20 @@
+
+@@ -2551,4 +2610,50 @@
      }
 
 +    private OwnWeekCache.Request ownWeekRequest;
++    private int ownWeekSelection;
++    private String displayedOwnWeek;
 +
 +    private boolean isCurrentOwnWeek(OwnWeekCache.Request request) {
 +        PersonMessage person = j0.f47325a;
 +        String semester = this.A == null ? "" : this.A.getId();
-+        return request == this.ownWeekRequest && isAdded() && getView() != null && person != null
-+                && request.matches(person.xxdm, person.userid, person.usertype, semester, this.f24217l)
++        return request != null && request == this.ownWeekRequest && isAdded() && getView() != null && person != null
++                && this.ownWeekSelection == this.f24217l
++                && request.matchesScope(person.xxdm, person.userid, person.usertype, semester)
 +                && OwnWeekCache.isCurrent(this.F, request);
 +    }
 +
@@ -127,9 +184,43 @@
 +        }
 +    }
 +
++    private boolean drawOwnWeek(LinearLayout table, int mode, String response, String selected) {
++        table.removeAllViews();
++        try {
++            renderOwnWeek(mode, response, selected, false);
++            return table.getChildCount() > 0;
++        } catch (RuntimeException invalid) {
++            return false;
++        }
++    }
++
++    private void updateOwnWeek(OwnWeekCache.Request request, String displayed, String response, int mode, String selected) {
++        if (!isCurrentOwnWeek(request) || !OwnWeekCache.hasChanged(request, displayed, response, new java.util.Date())) return;
++        LinearLayout table = (LinearLayout) this.L.findViewById(2131304217);
++        if (!drawOwnWeek(table, mode, response, selected)) {
++            this.f24217l = this.ownWeekSelection;
++            drawOwnWeek(table, mode, displayed, selected);
++            this.ownWeekSelection = this.f24217l;
++            return;
++        }
++        this.ownWeekSelection = this.f24217l;
++        if (isCurrentOwnWeek(request)) {
++            this.displayedOwnWeek = response;
++            rememberOwnWeek(request, response);
++            writeOwnWeekWidget(response);
++        }
++    }
++
      public void t0(boolean z10, int i10) {
          String str;
-@@ -2565,4 +2605,16 @@
+@@ -2558,5 +2663,5 @@
+             relativeLayout.setVisibility(8);
+         }
+-        ((LinearLayout) this.L.findViewById(2131304217)).removeAllViews();
++        LinearLayout table = (LinearLayout) this.L.findViewById(2131304217);
+         SelectItem selectItem = this.A;
+         String id2 = selectItem != null ? selectItem.getId() : "";
+@@ -2565,4 +2670,34 @@
          } else {
              str = "";
 +        }
@@ -138,18 +229,40 @@
 +                ? OwnWeekCache.request(this.F, person.xxdm, person.userid, person.usertype, id2, this.f24217l)
 +                : null;
 +        this.ownWeekRequest = request;
-+        if (request != null && isCurrentOwnWeek(request) && !i0.c(this.F)) {
-+            String cached = OwnWeekCache.read(this.F, request, new java.util.Date());
-+            if (cached != null && isCurrentOwnWeek(request)) {
-+                renderOwnWeek(i10, cached, str, false);
-+                return;
++        this.ownWeekSelection = this.f24217l;
++        String cached = isCurrentOwnWeek(request) ? OwnWeekCache.read(this.F, request, new java.util.Date()) : null;
++        if (cached != null && isCurrentOwnWeek(request)) {
++            boolean alreadyShown = table.getChildCount() > 0 && OwnWeekCache.sameContent(this.displayedOwnWeek, cached);
++            if (alreadyShown || drawOwnWeek(table, i10, cached, str)) {
++                this.displayedOwnWeek = cached;
++                this.ownWeekSelection = this.f24217l;
++            } else {
++                this.f24217l = this.ownWeekSelection;
++                cached = null;
 +            }
++        } else {
++            cached = null;
++        }
++        if (cached == null) {
++            table.removeAllViews();
++            this.displayedOwnWeek = null;
++        }
++        if (isCurrentOwnWeek(request) && !i0.c(this.F)) {
++            if (cached == null && this.C != null && this.E != null && this.I != null && this.H != null) {
++                L0(Boolean.TRUE, 0);
++                this.E.setText("该周课表未缓存");
++            }
++            return;
          }
          String str2 = j0.f47325a.serviceUrl + "/wap/wapController.jsp";
-@@ -2588,5 +2640,5 @@
+@@ -2588,6 +2723,8 @@
          bVar.y(map);
          bVar.A(HttpManager.HTTP_GET);
 -        bVar.v(new e(i10, id2, str, str));
-+        bVar.v(new e(i10, id2, str, str, request));
-         if (z10) {
+-        if (z10) {
++        bVar.v(new e(i10, id2, str, str, request, cached));
++        if (cached != null) {
++            bVar.refreshOwnTimetableSilently(context, z10 ? "KB_DETAIL_ALL" : "KB_DETAIL", eVar);
++        } else if (z10) {
              bVar.p(context, "KB_DETAIL_ALL", eVar);
+         } else {
