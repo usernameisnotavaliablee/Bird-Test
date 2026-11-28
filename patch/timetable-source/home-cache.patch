@@ -78,7 +78,7 @@
 +            if (!i0.c(Home_F.this.f23674a) && Home_F.this.showCachedOwnToday()) return;
              if (Home_F.this.f23674a.getResources().getString(2131755139).equals("喜鹊儿")) {
                  Home_F home_F = Home_F.this;
-@@ -3630,5 +3646,39 @@
+@@ -3630,5 +3646,41 @@
      }
 
 +    private boolean ownTodayViewReady;
@@ -88,14 +88,15 @@
 +        PersonMessage person = j0.f47325a;
 +        if (!this.ownTodayViewReady || !isAdded() || person == null || "NST".equals(person.usertype)
 +                || "false".equals(BaseApplication.f18067d0)) return null;
-+        return OwnWeekCache.today(person.xxdm, person.userid, person.usertype, this.N, now);
++        return OwnWeekCache.today(this.f23674a, person.xxdm, person.userid, person.usertype, this.N, now);
 +    }
 +
 +    private boolean isCurrentOwnToday(OwnWeekCache.Request request) {
 +        PersonMessage person = j0.f47325a;
 +        return request == this.ownTodayRequest && this.ownTodayViewReady && isAdded() && person != null
 +                && !"false".equals(BaseApplication.f18067d0)
-+                && request.matchesToday(person.xxdm, person.userid, person.usertype, this.N, new Date());
++                && request.matchesToday(person.xxdm, person.userid, person.usertype, this.N, new Date())
++                && OwnWeekCache.isCurrent(this.f23674a, request);
 +    }
 +
 +    private void rememberOwnToday(OwnWeekCache.Request request, String schedule) {
@@ -108,7 +109,8 @@
 +        Date now = new Date();
 +        OwnWeekCache.Request request = ownTodayScope(now);
 +        String cached = OwnWeekCache.read(this.f23674a, request, now);
-+        if (cached == null || !renderOwnToday(false, cached, false)) return false;
++        if (cached == null || !OwnWeekCache.isCurrent(this.f23674a, request)
++                || !renderOwnToday(false, cached, false)) return false;
 +        this.ownTodayRequest = null;
 +        return true;
 +    }
@@ -118,7 +120,7 @@
 +        if (!i0.c(this.f23674a) && showCachedOwnToday()) return;
          v0.a(this.f23709s, "processXnxqData start");
          String str = j0.f47325a.serviceUrl + "/wap/wapController.jsp";
-@@ -3828,4 +3878,8 @@
+@@ -3828,4 +3880,8 @@
 
      public void T0(String str, boolean z10) {
 +        T0(str, z10, null);
@@ -127,14 +129,14 @@
 +    private void T0(String str, boolean z10, OwnWeekCache.Request ownTodayRequest) {
          String string;
          JSONObject jSONObject;
-@@ -3867,5 +3921,5 @@
+@@ -3867,5 +3923,5 @@
          bVar.y(map);
          bVar.A(HttpManager.HTTP_GET);
 -        bVar.v(new o(jSONObject, z10));
 +        bVar.v(new o(jSONObject, z10, ownTodayRequest));
          bVar.q(context, "HOME_JRKB", eVar);
      }
-@@ -4181,4 +4235,7 @@
+@@ -4181,4 +4237,7 @@
              return;
          }
 +        if (!i0.c(this.f23674a) && showCachedOwnToday()) return;
@@ -142,21 +144,21 @@
 +        this.ownTodayRequest = request;
          for (int i10 = 0; i10 <= 14; i10++) {
              Intent intent = new Intent(this.f23674a, (Class<?>) CourseAlarm.class);
-@@ -4216,5 +4273,5 @@
+@@ -4216,5 +4275,5 @@
          bVar.y(map);
          bVar.A(HttpManager.HTTP_GET);
 -        bVar.v(new p(z10));
 +        bVar.v(new p(z10, request));
          bVar.l(context, "HOME_JRKB", eVar);
      }
-@@ -4396,4 +4453,6 @@
+@@ -4396,4 +4455,6 @@
      @Override // androidx.fragment.app.Fragment
      public void onDestroyView() {
 +        this.ownTodayViewReady = false;
 +        this.ownTodayRequest = null;
          super.onDestroyView();
      }
-@@ -4478,12 +4537,18 @@
+@@ -4478,12 +4539,18 @@
 
      public void t1(boolean z10, String str) {
 +        renderOwnToday(z10, str, true);
@@ -181,7 +183,7 @@
 +            }
              this.C = keBiaoDetailBean.getQssj();
              int iIntValue = Integer.valueOf(keBiaoDetailBean.getZc()).intValue();
-@@ -4590,7 +4655,9 @@
+@@ -4590,7 +4657,9 @@
                  U0(str);
              }
 +            return true;

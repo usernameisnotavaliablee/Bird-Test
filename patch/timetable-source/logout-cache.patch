@@ -1,0 +1,23 @@
+--- a/com/kingosoft/activity_kb_common/ui/activity/settings/SetActivity.java
++++ b/com/kingosoft/activity_kb_common/ui/activity/settings/SetActivity.java
+@@ -27,4 +27,5 @@
+ import com.kingosoft.activity_kb_common.KingoActivity;
+ import com.kingosoft.activity_kb_common.LoginActivity;
++import com.kingosoft.activity_kb_common.timetable.OwnWeekCache;
+ import com.nesun.KDVmp;
+ import org.json.JSONException;
+@@ -276,9 +277,11 @@
+         public void onClick(DialogInterface dialogInterface, int i10) {
+             dialogInterface.cancel();
++            Context context = SetActivity.K0(SetActivity.this);
++            OwnWeekCache.clearOnLogout(context);
+             Intent intent = new Intent();
+-            intent.setClass(SetActivity.K0(SetActivity.this), LoginActivity.class);
++            intent.setClass(context, LoginActivity.class);
+             intent.putExtra("logout", "1");
+-            SetActivity.K0(SetActivity.this).startActivity(intent);
+-            ((Activity) SetActivity.K0(SetActivity.this)).finishAffinity();
++            context.startActivity(intent);
++            ((Activity) context).finishAffinity();
+         }
+     }

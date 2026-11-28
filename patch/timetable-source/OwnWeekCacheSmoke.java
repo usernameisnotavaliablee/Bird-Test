@@ -25,29 +25,63 @@ public final class OwnWeekCacheSmoke {
         Date next = format.parse("2026-11-02");
         Date friday = format.parse("2026-10-30");
         Date saturday = format.parse("2026-10-31");
-        OwnWeekCache.Request currentWeek = OwnWeekCache.request("test-school", "student-a", "STU", "20260", 0);
-        OwnWeekCache.Request week9 = OwnWeekCache.request("test-school", "student-a", "STU", "20260", 9);
-        OwnWeekCache.Request home = OwnWeekCache.today("test-school", "student-a", "STU", "20260", friday);
-        OwnWeekCache.Request homeWithoutTerm = OwnWeekCache.today("test-school", "student-a", "STU", "", friday);
-        if (args.length > 1) {
+        OwnWeekCache.Request currentWeek = OwnWeekCache.request(context, "test-school", "student-a", "STU", "20260", 0);
+        OwnWeekCache.Request week9 = OwnWeekCache.request(context, "test-school", "student-a", "STU", "20260", 9);
+        OwnWeekCache.Request otherAccount = OwnWeekCache.request(context, "test-school", "student-b", "STU", "20260", 9);
+        OwnWeekCache.Request home = OwnWeekCache.today(context, "test-school", "student-a", "STU", "20260", friday);
+        OwnWeekCache.Request homeWithoutTerm = OwnWeekCache.today(context, "test-school", "student-a", "STU", "", friday);
+        String action = args.length > 1 ? args[1] : "";
+        if ("restart".equals(action)) {
             require(SAMPLE.equals(OwnWeekCache.read(context, week9, next)), "new process reads persisted week");
             require(DAILY.equals(OwnWeekCache.read(context, homeWithoutTerm, friday)), "new process reads today before term lookup");
             System.out.println("OwnWeekCache restart smoke passed");
             return;
         }
+        if ("await-logout".equals(action)) {
+            require(OwnWeekCache.isCurrent(context, week9) && OwnWeekCache.isCurrent(context, home), "requests start before logout");
+            require(SAMPLE.equals(OwnWeekCache.read(context, week9, current)), "week belongs to active generation");
+            require(new File(directory, "await-ready").createNewFile(), "mark old callback ready");
+            File signal = new File(directory, "logout-finished");
+            for (int count = 0; count < 500 && !signal.exists(); count++) Thread.sleep(20);
+            require(signal.isFile(), "logout process signaled");
+            require(!OwnWeekCache.isCurrent(context, week9) && !OwnWeekCache.isCurrent(context, home), "old callbacks expire across processes");
+            require(OwnWeekCache.read(context, week9, current) == null, "old request cannot read cache");
+            OwnWeekCache.remember(context, week9, SAMPLE, current);
+            OwnWeekCache.remember(context, home, DAILY, friday);
+            System.out.println("OwnWeekCache cross-process late callback rejected");
+            return;
+        }
+        if ("logout".equals(action)) {
+            OwnWeekCache.clearOnLogout(context);
+            require(!OwnWeekCache.isCurrent(context, home), "explicit logout advances generation");
+            require(!new File(directory, "own-week-schedule-v1").exists(), "retired cache files deleted");
+            require(new File(directory, "logout-finished").createNewFile(), "signal logout completion");
+            return;
+        }
+        if ("after-logout".equals(action)) {
+            require(OwnWeekCache.read(context, week9, current) == null, "fresh process cannot read logged-out week");
+            require(OwnWeekCache.read(context, homeWithoutTerm, friday) == null, "fresh process cannot read logged-out day");
+            require(OwnWeekCache.read(context, otherAccount, current) == null, "other timetable snapshots retire too");
+            require(new File(directory, "unrelated-app-data").isFile(), "unrelated application data stays intact");
+            require(!new File(directory, "own-week-schedule-v1").exists(), "late callbacks did not recreate old files");
+            OwnWeekCache.remember(context, week9, SAMPLE, current);
+            require(SAMPLE.equals(OwnWeekCache.read(context, week9, current)), "new session can cache again");
+            System.out.println("OwnWeekCache logout restart and new session smoke passed");
+            return;
+        }
         require(OwnWeekCache.read(context, week9, current) == null, "cache miss");
-        require(OwnWeekCache.request("test-school", "", "STU", "20260", 9) == null, "no account");
+        require(OwnWeekCache.request(context, "test-school", "", "STU", "20260", 9) == null, "no account");
 
         OwnWeekCache.remember(context, currentWeek, SAMPLE, current);
         require(SAMPLE.equals(OwnWeekCache.read(context, currentWeek, current)), "valid current week");
         require(SAMPLE.equals(OwnWeekCache.read(context, week9, next)), "historical week by selection");
         require(SAMPLE.equals(OwnWeekCache.read(context, homeWithoutTerm, friday)), "home falls back to full current week");
         require(OwnWeekCache.read(context, currentWeek, next) == null, "new week rejects old current alias");
-        require(OwnWeekCache.read(context, OwnWeekCache.request("test-school", "student-b", "STU", "20260", 9), next)
+        require(OwnWeekCache.read(context, OwnWeekCache.request(context, "test-school", "student-b", "STU", "20260", 9), next)
                 == null, "account isolation");
-        require(OwnWeekCache.read(context, OwnWeekCache.request("other-school", "student-a", "STU", "20260", 9), next)
+        require(OwnWeekCache.read(context, OwnWeekCache.request(context, "other-school", "student-a", "STU", "20260", 9), next)
                 == null, "school isolation");
-        require(OwnWeekCache.read(context, OwnWeekCache.request("test-school", "student-a", "STU", "20261", 9), next)
+        require(OwnWeekCache.read(context, OwnWeekCache.request(context, "test-school", "student-a", "STU", "20261", 9), next)
                 == null, "semester isolation");
         require(!week9.matches("test-school", "student-a", "STU", "20260", 10), "request changed week");
         require(!week9.matches("test-school", "student-b", "STU", "20260", 9), "request changed account");
@@ -65,12 +99,15 @@ public final class OwnWeekCacheSmoke {
         require(!home.matchesToday("test-school", "student-a", "STU", "20260", saturday), "old day request no longer current");
         require(DAILY.equals(OwnWeekCache.read(context, home, friday)), "late callback does not replace daily entry");
         require(OwnWeekCache.read(context, home, saturday) == null, "stale daily request is not rendered");
-        OwnWeekCache.Request nextDay = OwnWeekCache.today("test-school", "student-a", "STU", null, saturday);
+        OwnWeekCache.Request nextDay = OwnWeekCache.today(context, "test-school", "student-a", "STU", null, saturday);
         require(SAMPLE.equals(OwnWeekCache.read(context, nextDay, saturday)), "next day uses valid full week");
-        require(OwnWeekCache.read(context, OwnWeekCache.today("test-school", "student-a", "STU", "20261", friday), friday)
+        require(OwnWeekCache.read(context, OwnWeekCache.today(context, "test-school", "student-a", "STU", "20261", friday), friday)
                 == null, "daily term isolation");
-        require(OwnWeekCache.read(context, OwnWeekCache.today("test-school", "student-b", "STU", "", friday), friday)
+        require(OwnWeekCache.read(context, OwnWeekCache.today(context, "test-school", "student-b", "STU", "", friday), friday)
                 == null, "daily account isolation");
+        OwnWeekCache.remember(context, otherAccount, SAMPLE, current);
+        require(SAMPLE.equals(OwnWeekCache.read(context, otherAccount, current)), "second account fixture");
+        require(new File(directory, "unrelated-app-data").createNewFile(), "unrelated data fixture");
 
         System.out.println("OwnWeekCache Android storage smoke passed");
     }

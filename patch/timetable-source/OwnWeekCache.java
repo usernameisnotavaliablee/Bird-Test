@@ -8,9 +8,12 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -18,9 +21,11 @@ import java.text.ParsePosition;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.UUID;
 
 public final class OwnWeekCache {
     private static final int MAX_BYTES = 1024 * 1024;
+    private static final String INITIAL_GENERATION = "initial";
 
     private OwnWeekCache() {}
 
@@ -29,12 +34,14 @@ public final class OwnWeekCache {
         private final String semester;
         private final int week;
         private final String day;
+        private final String generation;
 
-        private Request(String account, String semester, int week, String day) {
+        private Request(String account, String semester, int week, String day, String generation) {
             this.account = account;
             this.semester = semester;
             this.week = week;
             this.day = day;
+            this.generation = generation;
         }
 
         public boolean matches(String school, String user, String role, String semester, int week) {
@@ -47,20 +54,34 @@ public final class OwnWeekCache {
         }
     }
 
-    public static Request request(String school, String user, String role, String semester, int week) {
+    public static Request request(Context context, String school, String user, String role, String semester, int week) {
         String account = accountKey(school, user, role);
         if (account == null || missing(semester) || week < 0 || week > 60) return null;
-        return new Request(account, semesterKey(semester), week, null);
+        return newRequest(context, account, semesterKey(semester), week, null);
     }
 
-    public static Request today(String school, String user, String role, String semester, Date now) {
+    public static Request today(Context context, String school, String user, String role, String semester, Date now) {
         String account = accountKey(school, user, role);
-        return account == null ? null : new Request(account, semesterKey(semester), 0, dayKey(now));
+        return account == null ? null : newRequest(context, account, semesterKey(semester), 0, dayKey(now));
     }
 
-    public static synchronized String read(Context context, Request request, Date today) {
+    private static Request newRequest(Context context, String account, String semester, int week, String day) {
+        return withLock(context, generation -> new Request(account, semester, week, day, generation), null);
+    }
+
+    public static boolean isCurrent(Context context, Request request) {
+        return request != null && withLock(context, request.generation::equals, false);
+    }
+
+    public static String read(Context context, Request request, Date today) {
         if (request == null) return null;
-        if (request.day != null) return readToday(context, request, today);
+        return withLock(context, generation -> {
+            if (!request.generation.equals(generation)) return null;
+            return request.day == null ? readWeek(context, request, today) : readToday(context, request, today);
+        }, null);
+    }
+
+    private static String readWeek(Context context, Request request, Date today) {
         try {
             File directory = directory(context, request);
             String response = readFile(new File(directory, fileName(request.week)));
@@ -70,36 +91,36 @@ public final class OwnWeekCache {
         }
     }
 
-    public static synchronized void remember(Context context, Request request, String response, Date today) {
+    public static void remember(Context context, Request request, String response, Date today) {
         if (request == null || response == null || response.length() > MAX_BYTES) return;
-        try {
+        withLock(context, generation -> {
+            if (!request.generation.equals(generation)) return null;
             int week = valid(response, request.week, today);
-            if (week < 1) return;
+            if (week < 1) return null;
             if (request.day != null) {
-                if (!request.day.equals(dayKey(today))) return;
+                if (!request.day.equals(dayKey(today))) return null;
                 JSONObject entry = new JSONObject()
                         .put("date", request.day)
                         .put("semester", request.semester)
                         .put("schedule", response);
-                writeFile(todayFile(context, request.account), entry.toString().getBytes(StandardCharsets.UTF_8));
-                return;
+                writeFile(todayFile(context, request), entry.toString().getBytes(StandardCharsets.UTF_8));
+                return null;
             }
             byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
             File directory = directory(context, request);
             writeFile(new File(directory, fileName(week)), bytes);
             if (request.week == 0) {
                 writeFile(new File(directory, fileName(0)), bytes);
-                writeFile(currentSemesterFile(context, request.account), request.semester.getBytes(StandardCharsets.UTF_8));
+                writeFile(currentSemesterFile(context, request), request.semester.getBytes(StandardCharsets.UTF_8));
             }
-        } catch (IOException | JSONException | SecurityException ignored) {
-            // A cache failure must not discard the response being rendered.
-        }
+            return null;
+        }, null);
     }
 
     private static String readToday(Context context, Request request, Date now) {
         if (!request.day.equals(dayKey(now))) return null;
         try {
-            JSONObject entry = new JSONObject(readFile(todayFile(context, request.account)));
+            JSONObject entry = new JSONObject(readFile(todayFile(context, request)));
             String semester = entry.optString("semester");
             if (request.day.equals(entry.optString("date"))
                     && (request.semester.isEmpty() || request.semester.equals(semester))) {
@@ -111,12 +132,69 @@ public final class OwnWeekCache {
         }
         try {
             String semester = request.semester.isEmpty()
-                    ? readFile(currentSemesterFile(context, request.account)) : request.semester;
+                    ? readFile(currentSemesterFile(context, request)) : request.semester;
             if (missing(semester)) return null;
-            return read(context, new Request(request.account, semester, 0, null), now);
+            return readWeek(context, new Request(request.account, semester, 0, null, request.generation), now);
         } catch (IOException | SecurityException invalid) {
             return null;
         }
+    }
+
+    public static void clearOnLogout(Context context) {
+        File retired = withLock(context, generation -> {
+            String next = UUID.randomUUID().toString();
+            File marker = generationFile(context);
+            writeFile(marker, next.getBytes(StandardCharsets.UTF_8));
+            if (!next.equals(readFile(marker))) throw new IOException("Cannot retire timetable cache");
+            return root(context, generation);
+        }, null);
+        if (retired != null) {
+            try {
+                deleteTree(retired);
+            } catch (SecurityException ignored) {
+                // The new generation cannot see the retired cache directory.
+            }
+        }
+    }
+
+    private interface LockedOperation<T> {
+        T run(String generation) throws IOException, JSONException;
+    }
+
+    private static synchronized <T> T withLock(Context context, LockedOperation<T> operation, T fallback) {
+        try (RandomAccessFile file = new RandomAccessFile(
+                new File(context.getNoBackupFilesDir(), "own-week-schedule.lock"), "rw");
+                FileLock lock = file.getChannel().lock()) {
+            return operation.run(currentGeneration(context));
+        } catch (IOException | JSONException | SecurityException ignored) {
+            return fallback;
+        }
+    }
+
+    private static File generationFile(Context context) {
+        return new File(context.getNoBackupFilesDir(), "own-week-schedule-generation");
+    }
+
+    private static String currentGeneration(Context context) throws IOException {
+        File marker = generationFile(context);
+        try {
+            String value = readFile(marker);
+            if (!UUID.fromString(value).toString().equals(value)) throw new IOException("Invalid timetable generation");
+            return value;
+        } catch (FileNotFoundException missing) {
+            if (marker.exists()) throw missing;
+            return INITIAL_GENERATION;
+        } catch (IllegalArgumentException invalid) {
+            throw new IOException("Invalid timetable generation", invalid);
+        }
+    }
+
+    private static void deleteTree(File file) {
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) deleteTree(child);
+        }
+        file.delete();
     }
 
     private static int valid(String response, int requestedWeek, Date today) throws JSONException {
@@ -169,20 +247,21 @@ public final class OwnWeekCache {
     }
 
     private static File directory(Context context, Request request) {
-        return new File(root(context),
+        return new File(root(context, request.generation),
                 request.account + "-" + sha256(request.semester));
     }
 
-    private static File root(Context context) {
-        return new File(context.getNoBackupFilesDir(), "own-week-schedule-v1");
+    private static File root(Context context, String generation) {
+        String name = generation.equals(INITIAL_GENERATION) ? "own-week-schedule-v1" : "own-week-schedule-v1-" + generation;
+        return new File(context.getNoBackupFilesDir(), name);
     }
 
-    private static File todayFile(Context context, String account) {
-        return new File(root(context), account + "-home.json");
+    private static File todayFile(Context context, Request request) {
+        return new File(root(context, request.generation), request.account + "-home.json");
     }
 
-    private static File currentSemesterFile(Context context, String account) {
-        return new File(root(context), account + "-current-term");
+    private static File currentSemesterFile(Context context, Request request) {
+        return new File(root(context, request.generation), request.account + "-current-term");
     }
 
     private static String fileName(int week) {

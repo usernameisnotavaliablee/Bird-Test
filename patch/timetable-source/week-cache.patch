@@ -50,12 +50,12 @@
 +            if (this.ownWeekRequest != null && !WeekCourseFragment.this.isCurrentOwnWeek(this.ownWeekRequest)) return;
              v0.a(WeekCourseFragment.A0, str);
              q0.d("WeekCourseFragment");
-@@ -640,4 +651,5 @@
+@@ -639,4 +650,5 @@
+                         }
                      }
 +                    WeekCourseFragment.this.rememberOwnWeek(this.ownWeekRequest, str);
                      WeekCourseFragment.this.K0(jSONObject);
                  } catch (Exception e21) {
-                     e21.printStackTrace();
 @@ -655,5 +667,5 @@
                  String strF = t9.m.f(str, str3, str4.substring(str4.indexOf("_") + 1, j0.f47325a.userid.length()), j0.f47325a.usertype.equals("TEA"));
                  if (u0.f(WeekCourseFragment.this.F).equals("0")) {
@@ -108,7 +108,7 @@
 +        bVar.v(new d(jSONObject, i10, str3, ownWeekRequest));
          bVar.q(context, "HOME_JRKB", eVar);
      }
-@@ -2551,4 +2575,19 @@
+@@ -2551,4 +2575,20 @@
      }
 
 +    private OwnWeekCache.Request ownWeekRequest;
@@ -117,7 +117,8 @@
 +        PersonMessage person = j0.f47325a;
 +        String semester = this.A == null ? "" : this.A.getId();
 +        return request == this.ownWeekRequest && isAdded() && getView() != null && person != null
-+                && request.matches(person.xxdm, person.userid, person.usertype, semester, this.f24217l);
++                && request.matches(person.xxdm, person.userid, person.usertype, semester, this.f24217l)
++                && OwnWeekCache.isCurrent(this.F, request);
 +    }
 +
 +    private void rememberOwnWeek(OwnWeekCache.Request request, String response) {
@@ -128,24 +129,24 @@
 +
      public void t0(boolean z10, int i10) {
          String str;
-@@ -2565,4 +2604,16 @@
+@@ -2565,4 +2605,16 @@
          } else {
              str = "";
 +        }
 +        PersonMessage person = j0.f47325a;
 +        OwnWeekCache.Request request = i10 == 1 && person != null
-+                ? OwnWeekCache.request(person.xxdm, person.userid, person.usertype, id2, this.f24217l)
++                ? OwnWeekCache.request(this.F, person.xxdm, person.userid, person.usertype, id2, this.f24217l)
 +                : null;
 +        this.ownWeekRequest = request;
 +        if (request != null && isCurrentOwnWeek(request) && !i0.c(this.F)) {
 +            String cached = OwnWeekCache.read(this.F, request, new java.util.Date());
-+            if (cached != null) {
++            if (cached != null && isCurrentOwnWeek(request)) {
 +                renderOwnWeek(i10, cached, str, false);
 +                return;
 +            }
          }
          String str2 = j0.f47325a.serviceUrl + "/wap/wapController.jsp";
-@@ -2588,5 +2639,5 @@
+@@ -2588,5 +2640,5 @@
          bVar.y(map);
          bVar.A(HttpManager.HTTP_GET);
 -        bVar.v(new e(i10, id2, str, str));
