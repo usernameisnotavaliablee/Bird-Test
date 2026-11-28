@@ -28,27 +28,39 @@ public final class OwnWeekCache {
         private final String account;
         private final String semester;
         private final int week;
+        private final String day;
 
-        private Request(String account, String semester, int week) {
+        private Request(String account, String semester, int week, String day) {
             this.account = account;
             this.semester = semester;
             this.week = week;
+            this.day = day;
         }
 
         public boolean matches(String school, String user, String role, String semester, int week) {
-            return this.week == week && this.semester.equals(semester)
+            return this.week == week && this.semester.equals(semesterKey(semester))
                     && this.account.equals(accountKey(school, user, role));
+        }
+
+        public boolean matchesToday(String school, String user, String role, String semester, Date now) {
+            return this.day != null && this.day.equals(dayKey(now)) && matches(school, user, role, semester, 0);
         }
     }
 
     public static Request request(String school, String user, String role, String semester, int week) {
         String account = accountKey(school, user, role);
         if (account == null || missing(semester) || week < 0 || week > 60) return null;
-        return new Request(account, semester, week);
+        return new Request(account, semesterKey(semester), week, null);
+    }
+
+    public static Request today(String school, String user, String role, String semester, Date now) {
+        String account = accountKey(school, user, role);
+        return account == null ? null : new Request(account, semesterKey(semester), 0, dayKey(now));
     }
 
     public static synchronized String read(Context context, Request request, Date today) {
         if (request == null) return null;
+        if (request.day != null) return readToday(context, request, today);
         try {
             File directory = directory(context, request);
             String response = readFile(new File(directory, fileName(request.week)));
@@ -63,14 +75,47 @@ public final class OwnWeekCache {
         try {
             int week = valid(response, request.week, today);
             if (week < 1) return;
+            if (request.day != null) {
+                if (!request.day.equals(dayKey(today))) return;
+                JSONObject entry = new JSONObject()
+                        .put("date", request.day)
+                        .put("semester", request.semester)
+                        .put("schedule", response);
+                writeFile(todayFile(context, request.account), entry.toString().getBytes(StandardCharsets.UTF_8));
+                return;
+            }
             byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
-            if (bytes.length > MAX_BYTES) return;
             File directory = directory(context, request);
-            if (!directory.isDirectory() && !directory.mkdirs()) return;
             writeFile(new File(directory, fileName(week)), bytes);
-            if (request.week == 0) writeFile(new File(directory, fileName(0)), bytes);
+            if (request.week == 0) {
+                writeFile(new File(directory, fileName(0)), bytes);
+                writeFile(currentSemesterFile(context, request.account), request.semester.getBytes(StandardCharsets.UTF_8));
+            }
         } catch (IOException | JSONException | SecurityException ignored) {
             // A cache failure must not discard the response being rendered.
+        }
+    }
+
+    private static String readToday(Context context, Request request, Date now) {
+        if (!request.day.equals(dayKey(now))) return null;
+        try {
+            JSONObject entry = new JSONObject(readFile(todayFile(context, request.account)));
+            String semester = entry.optString("semester");
+            if (request.day.equals(entry.optString("date"))
+                    && (request.semester.isEmpty() || request.semester.equals(semester))) {
+                String schedule = entry.getString("schedule");
+                if (valid(schedule, 0, now) > 0) return schedule;
+            }
+        } catch (IOException | JSONException | SecurityException ignored) {
+            // A missing daily record can fall back to an already cached full week.
+        }
+        try {
+            String semester = request.semester.isEmpty()
+                    ? readFile(currentSemesterFile(context, request.account)) : request.semester;
+            if (missing(semester)) return null;
+            return read(context, new Request(request.account, semester, 0, null), now);
+        } catch (IOException | SecurityException invalid) {
+            return null;
         }
     }
 
@@ -107,6 +152,14 @@ public final class OwnWeekCache {
         return position.getIndex() == value.length() ? date : null;
     }
 
+    private static String dayKey(Date date) {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(date);
+    }
+
+    private static String semesterKey(String semester) {
+        return missing(semester) ? "" : semester.trim();
+    }
+
     private static int integer(JSONObject object, String key) {
         try {
             return Integer.parseInt(object.optString(key).trim());
@@ -116,8 +169,20 @@ public final class OwnWeekCache {
     }
 
     private static File directory(Context context, Request request) {
-        return new File(new File(context.getNoBackupFilesDir(), "own-week-schedule-v1"),
+        return new File(root(context),
                 request.account + "-" + sha256(request.semester));
+    }
+
+    private static File root(Context context) {
+        return new File(context.getNoBackupFilesDir(), "own-week-schedule-v1");
+    }
+
+    private static File todayFile(Context context, String account) {
+        return new File(root(context), account + "-home.json");
+    }
+
+    private static File currentSemesterFile(Context context, String account) {
+        return new File(root(context), account + "-current-term");
     }
 
     private static String fileName(int week) {
@@ -138,6 +203,11 @@ public final class OwnWeekCache {
     }
 
     private static void writeFile(File path, byte[] bytes) throws IOException {
+        if (bytes.length > MAX_BYTES) throw new IOException("Oversize timetable cache");
+        File parent = path.getParentFile();
+        if (!parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
+            throw new IOException("Cannot create timetable cache directory");
+        }
         AtomicFile file = new AtomicFile(path);
         FileOutputStream output = file.startWrite();
         try {

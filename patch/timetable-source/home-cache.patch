@@ -1,0 +1,194 @@
+--- a/com/kingosoft/activity_kb_common/ui/activity/frame/Home_F.java
++++ b/com/kingosoft/activity_kb_common/ui/activity/frame/Home_F.java
+@@ -52,4 +52,5 @@
+ import com.kingosoft.activity_kb_common.bean.KbBean;
+ import com.kingosoft.activity_kb_common.bean.KeBiaoDetailBean;
++import com.kingosoft.activity_kb_common.timetable.OwnWeekCache;
+ import com.kingosoft.activity_kb_common.bean.KeBiaoReEventBusBean;
+ import com.kingosoft.activity_kb_common.bean.KsapItemNewBean;
+@@ -1081,5 +1082,8 @@
+         final /* synthetic */ boolean f23750b;
+
+-        o(JSONObject jSONObject, boolean z10) {
++        private final OwnWeekCache.Request ownTodayRequest;
++
++        o(JSONObject jSONObject, boolean z10, OwnWeekCache.Request ownTodayRequest) {
++            this.ownTodayRequest = ownTodayRequest;
+             this.f23749a = jSONObject;
+             this.f23750b = z10;
+@@ -1088,9 +1092,12 @@
+         @Override // da.b.f
+         public void callback(String str) {
++            if (this.ownTodayRequest != null && !Home_F.this.isCurrentOwnToday(this.ownTodayRequest)) return;
+             v0.a(Home_F.this.f23709s, str);
+             try {
+                 try {
+                     this.f23749a.put("bz", new JSONObject(str).getJSONArray("bz"));
+-                    Home_F.this.t1(this.f23750b, this.f23749a.toString());
++                    String result = this.f23749a.toString();
++                    Home_F.this.rememberOwnToday(this.ownTodayRequest, result);
++                    Home_F.this.t1(this.f23750b, result);
+                 } catch (Exception unused) {
+                     this.f23749a.put("bz", new JSONArray());
+@@ -1105,4 +1112,5 @@
+         @Override // da.b.f
+         public void callbackError(Exception exc) {
++            if (this.ownTodayRequest != null && !Home_F.this.isCurrentOwnToday(this.ownTodayRequest)) return;
+             try {
+                 this.f23749a.put("bz", new JSONArray());
+@@ -1124,5 +1132,8 @@
+         final /* synthetic */ boolean f23752a;
+
+-        p(boolean z10) {
++        private final OwnWeekCache.Request ownTodayRequest;
++
++        p(boolean z10, OwnWeekCache.Request ownTodayRequest) {
++            this.ownTodayRequest = ownTodayRequest;
+             this.f23752a = z10;
+         }
+@@ -1131,4 +1142,5 @@
+         @Override // da.b.f
+         public void callback(String str) {
++            if (this.ownTodayRequest != null && !Home_F.this.isCurrentOwnToday(this.ownTodayRequest)) return;
+             q0.e("TESTJRKB", "obtainJrkbCache.callback=" + str);
+             v0.a(Home_F.this.f23709s, str);
+@@ -1140,4 +1152,5 @@
+                     Home_F.this.J.z0(str);
+                     l0.c(Home_F.this.J, keBiaoDetailBean, Home_F.this.f23674a);
++                    Home_F.this.rememberOwnToday(this.ownTodayRequest, str);
+                     Home_F.this.C = keBiaoDetailBean.getQssj();
+                     Home_F.this.D = Integer.valueOf(keBiaoDetailBean.getZc()).intValue();
+@@ -1257,5 +1270,5 @@
+                 String strF = t9.m.f(str, str2, str3.substring(str3.indexOf("_") + 1, j0.f47325a.userid.length()), j0.f47325a.usertype.equals("TEA"));
+                 if (u0.f(Home_F.this.f23674a).equals("0")) {
+-                    Home_F.this.T0(strF, this.f23752a);
++                    Home_F.this.T0(strF, this.f23752a, this.ownTodayRequest);
+                     return;
+                 }
+@@ -1274,4 +1287,5 @@
+                 Home_F.this.J.z0(string);
+                 l0.c(Home_F.this.J, keBiaoDetailBean2, Home_F.this.f23674a);
++                Home_F.this.rememberOwnToday(this.ownTodayRequest, string);
+                 Home_F.this.C = keBiaoDetailBean2.getQssj();
+                 Home_F.this.D = Integer.valueOf(keBiaoDetailBean2.getZc()).intValue();
+@@ -1394,4 +1408,6 @@
+         @Override // da.b.f
+         public void callbackError(Exception exc) {
++            if (this.ownTodayRequest != null && !Home_F.this.isCurrentOwnToday(this.ownTodayRequest)) return;
++            if (!i0.c(Home_F.this.f23674a) && Home_F.this.showCachedOwnToday()) return;
+             if (Home_F.this.f23674a.getResources().getString(2131755139).equals("喜鹊儿")) {
+                 Home_F home_F = Home_F.this;
+@@ -3630,5 +3646,39 @@
+     }
+
++    private boolean ownTodayViewReady;
++    private OwnWeekCache.Request ownTodayRequest;
++
++    private OwnWeekCache.Request ownTodayScope(Date now) {
++        PersonMessage person = j0.f47325a;
++        if (!this.ownTodayViewReady || !isAdded() || person == null || "NST".equals(person.usertype)
++                || "false".equals(BaseApplication.f18067d0)) return null;
++        return OwnWeekCache.today(person.xxdm, person.userid, person.usertype, this.N, now);
++    }
++
++    private boolean isCurrentOwnToday(OwnWeekCache.Request request) {
++        PersonMessage person = j0.f47325a;
++        return request == this.ownTodayRequest && this.ownTodayViewReady && isAdded() && person != null
++                && !"false".equals(BaseApplication.f18067d0)
++                && request.matchesToday(person.xxdm, person.userid, person.usertype, this.N, new Date());
++    }
++
++    private void rememberOwnToday(OwnWeekCache.Request request, String schedule) {
++        if (request != null && isCurrentOwnToday(request)) {
++            OwnWeekCache.remember(this.f23674a, request, schedule, new Date());
++        }
++    }
++
++    private boolean showCachedOwnToday() {
++        Date now = new Date();
++        OwnWeekCache.Request request = ownTodayScope(now);
++        String cached = OwnWeekCache.read(this.f23674a, request, now);
++        if (cached == null || !renderOwnToday(false, cached, false)) return false;
++        this.ownTodayRequest = null;
++        return true;
++    }
++
+     private void p1() {
++        this.ownTodayViewReady = true;
++        if (!i0.c(this.f23674a) && showCachedOwnToday()) return;
+         v0.a(this.f23709s, "processXnxqData start");
+         String str = j0.f47325a.serviceUrl + "/wap/wapController.jsp";
+@@ -3828,4 +3878,8 @@
+
+     public void T0(String str, boolean z10) {
++        T0(str, z10, null);
++    }
++
++    private void T0(String str, boolean z10, OwnWeekCache.Request ownTodayRequest) {
+         String string;
+         JSONObject jSONObject;
+@@ -3867,5 +3921,5 @@
+         bVar.y(map);
+         bVar.A(HttpManager.HTTP_GET);
+-        bVar.v(new o(jSONObject, z10));
++        bVar.v(new o(jSONObject, z10, ownTodayRequest));
+         bVar.q(context, "HOME_JRKB", eVar);
+     }
+@@ -4181,4 +4235,7 @@
+             return;
+         }
++        if (!i0.c(this.f23674a) && showCachedOwnToday()) return;
++        OwnWeekCache.Request request = ownTodayScope(new Date());
++        this.ownTodayRequest = request;
+         for (int i10 = 0; i10 <= 14; i10++) {
+             Intent intent = new Intent(this.f23674a, (Class<?>) CourseAlarm.class);
+@@ -4216,5 +4273,5 @@
+         bVar.y(map);
+         bVar.A(HttpManager.HTTP_GET);
+-        bVar.v(new p(z10));
++        bVar.v(new p(z10, request));
+         bVar.l(context, "HOME_JRKB", eVar);
+     }
+@@ -4396,4 +4453,6 @@
+     @Override // androidx.fragment.app.Fragment
+     public void onDestroyView() {
++        this.ownTodayViewReady = false;
++        this.ownTodayRequest = null;
+         super.onDestroyView();
+     }
+@@ -4478,12 +4537,18 @@
+
+     public void t1(boolean z10, String str) {
++        renderOwnToday(z10, str, true);
++    }
++
++    private boolean renderOwnToday(boolean z10, String str, boolean updateExistingCaches) {
+         try {
+             KeBiaoDetailBean keBiaoDetailBean = (KeBiaoDetailBean) new GsonBuilder().registerTypeAdapterFactory(new com.kingosoft.activity_kb_common.ui.activity.zgjbxx.e()).create().fromJson(str, KeBiaoDetailBean.class);
+-            t8.c.b(str);
+-            ca.f.a(this.f23674a, keBiaoDetailBean.getQssj(), keBiaoDetailBean.getJssj());
+-            q0.d("JRKB=" + keBiaoDetailBean.toString());
+-            q0.d("JRKB=" + str);
+-            l0.c(this.J, keBiaoDetailBean, this.f23674a);
+-            this.J.z0(str);
++            if (updateExistingCaches) {
++                t8.c.b(str);
++                ca.f.a(this.f23674a, keBiaoDetailBean.getQssj(), keBiaoDetailBean.getJssj());
++                q0.d("JRKB=" + keBiaoDetailBean.toString());
++                q0.d("JRKB=" + str);
++                l0.c(this.J, keBiaoDetailBean, this.f23674a);
++                this.J.z0(str);
++            }
+             this.C = keBiaoDetailBean.getQssj();
+             int iIntValue = Integer.valueOf(keBiaoDetailBean.getZc()).intValue();
+@@ -4590,7 +4655,9 @@
+                 U0(str);
+             }
++            return true;
+         } catch (Exception e14) {
+             e14.printStackTrace();
+-            X0(new ArrayList());
++            if (updateExistingCaches) X0(new ArrayList());
++            return false;
+         }
+     }
