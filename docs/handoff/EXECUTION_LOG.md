@@ -63,3 +63,9 @@
 - 操作与文件：在独立进程的 `SetActivity` 退出确认插入课表快照清理。`Home_F` 和 `WeekCourseFragment` 的请求绑定磁盘会话标记。文件锁将换代和缓存读写串行化，磁盘标记更新后回收旧目录。退出清理覆盖本功能的所有账号快照，原登录跳转沿用原代码。
 - 验证：三份原生源码补丁应用及 Java 语法检查通过。Android 11 两个独立进程复现晚到回调已失效，注销后重启无旧缓存，新会话可写回。旧格式首代快照可读。其他应用文件的合成哨兵保持完整。临时日志见 `patch/out/timetable-source-check/logout-storage-smoke.txt`。
 - 下一步：接实际网络刷新、内容变化判定和预取，再完成原 App 冷启动及宿主联调。
+
+## 2026-11-29 01:09 +0800 · 本人首页课表静默刷新
+
+- 操作与文件：`refresh-request.patch` 经本人范围核验接入原网络请求链，跳过旧 ACache 的读回。保留原响应处理与会话校验。`home-cache.patch` 先读本地，接通首页正常查课表的三个成功分支。`OwnWeekCache` 以内容决定替换，忽略根层 `updatetime` 和 JSON 对象字段顺序。
+- 验证：四份补丁应用及 Java 语法检查通过。替身测试执行补丁中的请求入口方法，确认绕开旧 ACache、静默进入传输、重复请求抑制及拒绝其他账号。Android 11 存储测试验证时间戳不重写、课表变更持久化、坏响应保旧及跨进程退出回归。临时日志见 `patch/out/timetable-source-check/refresh-route-smoke.txt` 和 `refresh-storage-smoke.txt`。
+- 下一步：周课表接同一刷新路径，处理已显示周次被渲染器更新后的请求快照，再加全学期预取和 App 冷启动。带真实会话的喜鹊儿宿主联调待完成。

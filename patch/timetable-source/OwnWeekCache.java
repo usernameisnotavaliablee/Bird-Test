@@ -3,6 +3,7 @@ package com.kingosoft.activity_kb_common.timetable;
 import android.content.Context;
 import android.util.AtomicFile;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -20,6 +21,7 @@ import java.security.NoSuchAlgorithmException;
 import java.text.ParsePosition;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.Iterator;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -92,19 +94,23 @@ public final class OwnWeekCache {
     }
 
     public static void remember(Context context, Request request, String response, Date today) {
-        if (request == null || response == null || response.length() > MAX_BYTES) return;
-        withLock(context, generation -> {
-            if (!request.generation.equals(generation)) return null;
+        rememberChanged(context, request, null, response, today);
+    }
+
+    public static boolean rememberChanged(Context context, Request request, String displayed, String response, Date today) {
+        if (request == null || response == null || response.length() > MAX_BYTES) return false;
+        return withLock(context, generation -> {
+            if (!request.generation.equals(generation)) return false;
             int week = valid(response, request.week, today);
-            if (week < 1) return null;
+            if (week < 1 || sameContent(displayed, response)) return false;
             if (request.day != null) {
-                if (!request.day.equals(dayKey(today))) return null;
+                if (!request.day.equals(dayKey(today))) return false;
                 JSONObject entry = new JSONObject()
                         .put("date", request.day)
                         .put("semester", request.semester)
                         .put("schedule", response);
                 writeFile(todayFile(context, request), entry.toString().getBytes(StandardCharsets.UTF_8));
-                return null;
+                return true;
             }
             byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
             File directory = directory(context, request);
@@ -113,8 +119,45 @@ public final class OwnWeekCache {
                 writeFile(new File(directory, fileName(0)), bytes);
                 writeFile(currentSemesterFile(context, request), request.semester.getBytes(StandardCharsets.UTF_8));
             }
-            return null;
-        }, null);
+            return true;
+        }, false);
+    }
+
+    public static boolean sameContent(String first, String second) {
+        if (first == null || second == null) return false;
+        if (first.equals(second)) return true;
+        try {
+            JSONObject left = new JSONObject(first);
+            JSONObject right = new JSONObject(second);
+            left.remove("updatetime");
+            right.remove("updatetime");
+            return equivalent(left, right);
+        } catch (JSONException invalid) {
+            return false;
+        }
+    }
+
+    private static boolean equivalent(Object left, Object right) throws JSONException {
+        if (left instanceof JSONObject && right instanceof JSONObject) {
+            JSONObject first = (JSONObject) left;
+            JSONObject second = (JSONObject) right;
+            if (first.length() != second.length()) return false;
+            for (Iterator<String> keys = first.keys(); keys.hasNext();) {
+                String key = keys.next();
+                if (!second.has(key) || !equivalent(first.get(key), second.get(key))) return false;
+            }
+            return true;
+        }
+        if (left instanceof JSONArray && right instanceof JSONArray) {
+            JSONArray first = (JSONArray) left;
+            JSONArray second = (JSONArray) right;
+            if (first.length() != second.length()) return false;
+            for (int index = 0; index < first.length(); index++) {
+                if (!equivalent(first.get(index), second.get(index))) return false;
+            }
+            return true;
+        }
+        return left.equals(right);
     }
 
     private static String readToday(Context context, Request request, Date now) {

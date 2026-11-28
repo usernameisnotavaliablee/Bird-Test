@@ -1,0 +1,91 @@
+--- a/da/b.java
++++ b/da/b.java
+@@ -11,4 +11,6 @@
+ import com.huawei.hms.push.constant.RemoteMessageConst;
+ import com.kingosoft.activity_kb_common.BaseApplication;
++import com.kingosoft.activity_kb_common.bean.PersonMessage;
++import com.kingosoft.activity_kb_common.timetable.OwnTimetableRequest;
+ import com.kingosoft.activity_kb_common.KingoActivity;
+ import com.kingosoft.activity_kb_common.KingoBtnActivity;
+@@ -50,4 +52,7 @@
+ public class b {
+
++    private Map<String, String> ownTimetableInput;
++    private boolean quietOwnTimetableRefresh;
++
+     /* JADX INFO: renamed from: a, reason: collision with root package name */
+     private String f41327a;
+@@ -228,4 +233,5 @@
+         /* JADX INFO: renamed from: e, reason: collision with root package name */
+         private g5.b f41364e;
++        private final boolean quietOwnTimetableRefresh;
+
+         /* JADX INFO: renamed from: f, reason: collision with root package name */
+@@ -1292,4 +1298,5 @@
+             this.f41364e = bVar;
+             this.f41365f = str2;
++            this.quietOwnTimetableRefresh = b.this.quietOwnTimetableRefresh;
+         }
+
+@@ -1305,4 +1312,5 @@
+         /* JADX INFO: Access modifiers changed from: private */
+         public void p(Context context) {
++            if (this.quietOwnTimetableRefresh) return;
+             Context context2 = this.f41360a;
+             if (context2 instanceof KingoActivity) {
+@@ -1326,4 +1334,5 @@
+
+         private boolean r() {
++            if (this.quietOwnTimetableRefresh) return false;
+             return this.f41365f.equals("KB_DETAIL") || this.f41365f.equals("KB_DETAIL_ALL") || this.f41365f.equals("xscj_xnxq") || this.f41365f.equals("xscj");
+         }
+@@ -1375,4 +1384,8 @@
+                 }
+                 if (!zU) {
++                    if (this.quietOwnTimetableRefresh) {
++                        i(new ConnectException("Timetable refresh is offline"));
++                        return;
++                    }
+                     g5.b bVar2 = this.f41364e;
+                     if (bVar2 != null) {
+@@ -1470,4 +1483,10 @@
+                 e10.printStackTrace();
+             }
++            if (this.quietOwnTimetableRefresh) {
++                b.this.f41347u = null;
++                f callback = b.this.f41344r;
++                if (callback != null) callback.callbackError(exc);
++                return;
++            }
+             if (exc instanceof SocketTimeoutException) {
+                 b.this.t(this.f41360a, new h());
+@@ -1840,5 +1859,5 @@
+         t9.a aVarC = t9.a.c(context, "ACacheLoginNotClear");
+         String strU = u();
+-        String strF = aVarC.f(strU);
++        String strF = this.quietOwnTimetableRefresh ? null : aVarC.f(strU);
+         if (!BaseApplication.O.containsKey(strU) || str.equals("login")) {
+             BaseApplication.O.put(strU, System.currentTimeMillis() + "");
+@@ -1894,4 +1913,12 @@
+     }
+
++    public void refreshOwnTimetableSilently(Context context, String tag, e mode) {
++        PersonMessage person = j0.f47325a;
++        if (person == null || !OwnTimetableRequest.matches(
++                this.ownTimetableInput, person.xxdm, person.userid, person.usertype)) return;
++        this.quietOwnTimetableRefresh = true;
++        r(context, tag, mode, Boolean.FALSE);
++    }
++
+     public String s(Context context, String str, e eVar, String str2) {
+         return n(context, str, eVar);
+@@ -1919,4 +1946,9 @@
+
+     public void y(Map<String, String> map) {
++        this.quietOwnTimetableRefresh = false;
++        PersonMessage person = j0.f47325a;
++        this.ownTimetableInput = person != null
++                && OwnTimetableRequest.matches(map, person.xxdm, person.userid, person.usertype)
++                ? new HashMap<>(map) : null;
+         if (com.kingosoft.activity_kb_common.ui.activity.wsxk.zx.d.f31795a.equals("0") && map.containsKey("action") && da.a.c(this.f41328b, map.get("action"))) {
+             this.f41332f = true;

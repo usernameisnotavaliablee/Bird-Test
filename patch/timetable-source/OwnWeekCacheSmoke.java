@@ -6,7 +6,9 @@ import android.content.ContextWrapper;
 import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 
 public final class OwnWeekCacheSmoke {
     private static final String SAMPLE = "{\"xn\":\"2026\",\"xq\":\"0\",\"zc\":\"09\",\"maxjc\":12,"
@@ -95,6 +97,17 @@ public final class OwnWeekCacheSmoke {
         OwnWeekCache.remember(context, home, DAILY, friday);
         require(DAILY.equals(OwnWeekCache.read(context, homeWithoutTerm, friday)), "today cache before term lookup");
         require(SAMPLE.equals(OwnWeekCache.read(context, week9, friday)), "daily response does not replace full week");
+        String timestampOnly = "{\"updatetime\":\"later\"," + DAILY.substring(1);
+        require(!OwnWeekCache.rememberChanged(context, home, DAILY, timestampOnly, friday), "timestamp only preserves active schedule");
+        require(DAILY.equals(OwnWeekCache.read(context, home, friday)), "timestamp only does not rewrite disk");
+        require(OwnWeekCache.sameContent("{\"week1\":[{\"a\":1,\"b\":2}]}", "{\"week1\":[{\"b\":2,\"a\":1}]}"),
+                "object field order does not redraw timetable");
+        String changed = DAILY.replace("测试课", "调整后的课");
+        require(OwnWeekCache.rememberChanged(context, home, DAILY, changed, friday), "confirmed course change is accepted");
+        require(changed.equals(OwnWeekCache.read(context, home, friday)), "confirmed update persists");
+        require(!OwnWeekCache.rememberChanged(context, home, changed, "{}", friday), "invalid refresh is ignored");
+        require(changed.equals(OwnWeekCache.read(context, home, friday)), "invalid refresh keeps confirmed data");
+        OwnWeekCache.remember(context, home, DAILY, friday);
         OwnWeekCache.remember(context, home, SAMPLE, saturday);
         require(!home.matchesToday("test-school", "student-a", "STU", "20260", saturday), "old day request no longer current");
         require(DAILY.equals(OwnWeekCache.read(context, home, friday)), "late callback does not replace daily entry");
@@ -108,8 +121,32 @@ public final class OwnWeekCacheSmoke {
         OwnWeekCache.remember(context, otherAccount, SAMPLE, current);
         require(SAMPLE.equals(OwnWeekCache.read(context, otherAccount, current)), "second account fixture");
         require(new File(directory, "unrelated-app-data").createNewFile(), "unrelated data fixture");
+        checkOwnRequestScope();
 
         System.out.println("OwnWeekCache Android storage smoke passed");
+    }
+
+    private static void checkOwnRequestScope() {
+        Map<String, String> input = new HashMap<>();
+        input.put("action", "getKb");
+        input.put("step", "kbdetail_bz");
+        input.put("usertype", "STU");
+        input.put("userid", "student-a");
+        input.put("bjdm", "");
+        input.put("jsdm", "");
+        require(OwnTimetableRequest.matches(input, "test-school", "school_student-a", "STU"), "original direct own route");
+        require(!OwnTimetableRequest.matches(input, "test-school", "school_student-b", "STU"), "other target is not refreshed");
+        input.put("bjdm", "other-class");
+        require(!OwnTimetableRequest.matches(input, "test-school", "school_student-a", "STU"), "class lookup is excluded");
+        input.remove("bjdm");
+        input.put("uuid", "school_student-b");
+        require(!OwnTimetableRequest.matches(input, "test-school", "school_student-a", "STU"), "conflicting target is rejected");
+        input.remove("uuid");
+        input.put("step", "xnxq");
+        input.put("action", "getXtgn");
+        require(OwnTimetableRequest.matches(input, "test-school", "school_student-a", "STU"), "own semester lookup refreshes");
+        input.put("step", "other");
+        require(!OwnTimetableRequest.matches(input, "test-school", "school_student-a", "STU"), "other request keeps original path");
     }
 
     private static void require(boolean condition, String description) {
