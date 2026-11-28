@@ -34,7 +34,7 @@ QX_SDK=/tmp/qx_build/sdk2 bash patch/build_probe.sh       # -> patch/out/qx-454-
 | platform android-33（android.jar） | `/tmp/qx_build/sdk2/pf/android-13` |
 | d8 | Google Maven `r8-9.4.28.jar` → `/tmp/qx_build/r8.jar`（build-tools 自带的 d8 在 JDK21 上 NPE） |
 
-`/tmp/qx_build` 会被系统清理；重建方式见 HANDOFF 2026-10-03 节（直下 `build-tools_r33.0.2-macosx.zip` 与 `platform-33-ext3_r03.zip`，sdkmanager 拉不到 manifest）。
+`/tmp/qx_build` 会被系统清理；重建方式见[历史交接索引](../docs/handoff/archive/README.md)中 2026-10-03 节（直下 `build-tools_r33.0.2-macosx.zip` 与 `platform-33-ext3_r03.zip`，sdkmanager 拉不到 manifest）。
 
 ## 结构
 
