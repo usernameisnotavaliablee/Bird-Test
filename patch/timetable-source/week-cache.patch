@@ -106,7 +106,89 @@
 +            if (this.ownWeekRequest != null && !WeekCourseFragment.this.isCurrentOwnWeek(this.ownWeekRequest)) return;
              if (exc instanceof JSONException) {
                  WeekCourseFragment.this.L0(Boolean.TRUE, 0);
-@@ -2178,13 +2215,21 @@
+@@ -898,9 +935,13 @@
+
+     class f implements da.b.f {
+-        f() {
++        private final OwnWeekCache.Request semesterRequest;
++
++        f(OwnWeekCache.Request semesterRequest) {
++            this.semesterRequest = semesterRequest;
+         }
+
+         @Override // da.b.f
+         public void callback(String str) {
++            if (this.semesterRequest != null && !WeekCourseFragment.this.isCurrentOwnSemesterList(this.semesterRequest)) return;
+             v0.a(WeekCourseFragment.A0, str);
+             WeekCourseFragment.this.f24231s = new ArrayList();
+@@ -926,4 +967,5 @@
+                     return;
+                 }
++                WeekCourseFragment.this.rememberOwnSemesters(this.semesterRequest, jSONArray);
+                 try {
+                     WeekCourseFragment.this.s0();
+@@ -945,4 +987,5 @@
+         @Override // da.b.f
+         public void callbackError(Exception exc) {
++            if (this.semesterRequest != null && !WeekCourseFragment.this.isCurrentOwnSemesterList(this.semesterRequest)) return;
+             WeekCourseFragment.this.u0();
+         }
+@@ -961,9 +1004,13 @@
+
+     class g implements da.b.f {
+-        g() {
++        private final OwnWeekCache.Request semesterRequest;
++
++        g(OwnWeekCache.Request semesterRequest) {
++            this.semesterRequest = semesterRequest;
+         }
+
+         @Override // da.b.f
+         public void callback(String str) {
++            if (this.semesterRequest != null && !WeekCourseFragment.this.isCurrentOwnSemesterList(this.semesterRequest)) return;
+             v0.a(WeekCourseFragment.A0, str);
+             try {
+@@ -990,4 +1037,5 @@
+                         WeekCourseFragment.this.L0(Boolean.TRUE, 0);
+                     } else {
++                        if (jSONArray.length() > 0) WeekCourseFragment.this.rememberResolvedOwnSemesters(this.semesterRequest, jSONArray);
+                         WeekCourseFragment.this.s0();
+                     }
+@@ -1007,4 +1055,6 @@
+         @Override // da.b.f
+         public void callbackError(Exception exc) {
++            if (this.semesterRequest != null && !WeekCourseFragment.this.isCurrentOwnSemesterList(this.semesterRequest)) return;
++            if (WeekCourseFragment.this.restoreOwnSemesters(this.semesterRequest)) return;
+             if (WeekCourseFragment.this.f24231s == null || WeekCourseFragment.this.f24231s.size() <= 0) {
+                 com.kingosoft.activity_kb_common.ui.activity.zgjbxx.h.a(WeekCourseFragment.this.F, "无法获取当前学年学期");
+@@ -2093,4 +2143,6 @@
+     /* JADX INFO: Access modifiers changed from: private */
+     public void u0() {
++        OwnWeekCache.Request request = beginOwnSemesterList();
++        if (loadOwnSemestersOffline(request)) return;
+         v0.a(A0, "processXnxqData start");
+         String str = j0.f47325a.serviceUrl + "/wap/wapController.jsp";
+@@ -2106,9 +2158,11 @@
+         bVar.y(map);
+         bVar.A(HttpManager.HTTP_GET);
+-        bVar.v(new g());
++        bVar.v(new g(request));
+         bVar.m(context, "KB_XNXQ", eVar);
+     }
+
+     private void v0() {
++        OwnWeekCache.Request request = beginOwnSemesterList();
++        if (loadOwnSemestersOffline(request)) return;
+         v0.a(A0, "processXnxqData start");
+         String str = j0.f47325a.serviceUrl + "/wap/wapController.jsp";
+@@ -2124,5 +2178,5 @@
+         bVar.y(map);
+         bVar.A(HttpManager.HTTP_GET);
+-        bVar.v(new f());
++        bVar.v(new f(request));
+         bVar.m(context, "KB_XNXQ", eVar);
+     }
+@@ -2178,13 +2232,21 @@
 
      public void I0(int i10, String str, String str2) {
 +        renderOwnWeek(i10, str, str2, true);
@@ -129,7 +211,7 @@
 +                if (updateWidget) ca.f.a(this.F, jSONObject.getString("qssj"), this.M.getString("jssj"));
              } catch (JSONException e10) {
                  e10.printStackTrace();
-@@ -2306,4 +2351,11 @@
+@@ -2306,4 +2368,12 @@
              q0(str);
          }
 +    }
@@ -137,11 +219,12 @@
 +    @Override // androidx.fragment.app.Fragment
 +    public void onDestroyView() {
 +        this.ownWeekRequest = null;
++        this.ownSemesterRequest = null;
 +        this.displayedOwnWeek = null;
 +        super.onDestroyView();
      }
 
-@@ -2469,4 +2521,8 @@
+@@ -2469,4 +2539,8 @@
 
      public void p0(String str, int i10, String str2, String str3) {
 +        p0(str, i10, str2, str3, null, null);
@@ -150,7 +233,7 @@
 +    private void p0(String str, int i10, String str2, String str3, OwnWeekCache.Request ownWeekRequest, String displayed) {
          String string;
          JSONObject jSONObject;
-@@ -2505,6 +2561,10 @@
+@@ -2505,6 +2579,10 @@
          bVar.y(map);
          bVar.A(HttpManager.HTTP_GET);
 -        bVar.v(new d(jSONObject, i10, str3));
@@ -163,12 +246,76 @@
 +        }
      }
 
-@@ -2551,4 +2611,60 @@
+@@ -2551,4 +2629,124 @@
      }
 
++    private OwnWeekCache.Request ownSemesterRequest;
 +    private OwnWeekCache.Request ownWeekRequest;
 +    private int ownWeekSelection;
 +    private String displayedOwnWeek;
++
++    private OwnWeekCache.Request beginOwnSemesterList() {
++        PersonMessage person = j0.f47325a;
++        this.ownSemesterRequest = person == null ? null
++                : OwnWeekCache.semesterList(this.F, person.xxdm, person.userid, person.usertype);
++        return this.ownSemesterRequest;
++    }
++
++    private boolean isCurrentOwnSemesterList(OwnWeekCache.Request request) {
++        PersonMessage person = j0.f47325a;
++        return request != null && request == this.ownSemesterRequest && isAdded() && getView() == this.L
++                && person != null && request.matchesScope(person.xxdm, person.userid, person.usertype, "")
++                && OwnWeekCache.isCurrent(this.F, request);
++    }
++
++    private void rememberOwnSemesters(OwnWeekCache.Request request, JSONArray records) {
++        if (isCurrentOwnSemesterList(request)) OwnWeekCache.rememberSemesters(this.F, request, records);
++    }
++
++    private void rememberResolvedOwnSemesters(OwnWeekCache.Request request, JSONArray response) throws JSONException {
++        JSONArray records = new JSONArray();
++        for (int index = 0; index < response.length(); index++) {
++            JSONObject row = response.getJSONObject(index);
++            records.put(new JSONObject().put("dm", row.get("dm")).put("mc", row.get("mc"))
++                    .put("dqxq", index == 0 ? "1" : "0"));
++        }
++        rememberOwnSemesters(request, records);
++    }
++
++    private boolean restoreOwnSemesters(OwnWeekCache.Request request) {
++        if (!isCurrentOwnSemesterList(request)) return false;
++        JSONArray cached = OwnWeekCache.readSemesters(this.F, request);
++        if (cached == null || !isCurrentOwnSemesterList(request)) return false;
++        try {
++            List<SelectItem> list = new ArrayList<>();
++            for (int index = 0; index < cached.length(); index++) {
++                JSONObject row = cached.getJSONObject(index);
++                SelectItem semester = new SelectItem(row.getString("dm"), row.getString("mc"));
++                semester.setDqxq(row.getString("dqxq"));
++                list.add(semester);
++            }
++            Collections.sort(list);
++            this.f24231s = list;
++            s0();
++            return true;
++        } catch (Exception invalid) {
++            return false;
++        }
++    }
++
++    private boolean loadOwnSemestersOffline(OwnWeekCache.Request request) {
++        if (request == null || i0.c(this.F)) return false;
++        View root = this.L;
++        root.post(() -> {
++            if (getView() != root || !isCurrentOwnSemesterList(request)) return;
++            if (!restoreOwnSemesters(request)) {
++                this.C.setVisibility(View.VISIBLE);
++                this.E.setVisibility(View.VISIBLE);
++                this.E.setText("学期信息未缓存");
++            }
++        });
++        return true;
++    }
 +
 +    private boolean isCurrentOwnWeek(OwnWeekCache.Request request) {
 +        PersonMessage person = j0.f47325a;
@@ -224,14 +371,14 @@
 +
      public void t0(boolean z10, int i10) {
          String str;
-@@ -2558,5 +2674,5 @@
+@@ -2558,5 +2756,5 @@
              relativeLayout.setVisibility(8);
          }
 -        ((LinearLayout) this.L.findViewById(2131304217)).removeAllViews();
 +        LinearLayout table = (LinearLayout) this.L.findViewById(2131304217);
          SelectItem selectItem = this.A;
          String id2 = selectItem != null ? selectItem.getId() : "";
-@@ -2565,4 +2681,34 @@
+@@ -2565,4 +2763,34 @@
          } else {
              str = "";
 +        }
@@ -266,7 +413,7 @@
 +            return;
          }
          String str2 = j0.f47325a.serviceUrl + "/wap/wapController.jsp";
-@@ -2588,6 +2734,8 @@
+@@ -2588,6 +2816,8 @@
          bVar.y(map);
          bVar.A(HttpManager.HTTP_GET);
 -        bVar.v(new e(i10, id2, str, str));

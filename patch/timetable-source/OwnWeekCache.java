@@ -21,8 +21,10 @@ import java.security.NoSuchAlgorithmException;
 import java.text.ParsePosition;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 public final class OwnWeekCache {
@@ -78,6 +80,56 @@ public final class OwnWeekCache {
     public static Request today(Context context, String school, String user, String role, String semester, Date now) {
         String account = accountKey(school, user, role);
         return account == null ? null : newRequest(context, account, semesterKey(semester), 0, dayKey(now));
+    }
+
+    public static Request semesterList(Context context, String school, String user, String role) {
+        String account = accountKey(school, user, role);
+        return account == null ? null : newRequest(context, account, "", 0, null);
+    }
+
+    public static JSONArray readSemesters(Context context, Request request) {
+        if (!isSemesterList(request)) return null;
+        return withLock(context, generation -> {
+            if (!request.generation.equals(generation)) return null;
+            return normalizedSemesters(new JSONArray(readFile(semestersFile(context, request))));
+        }, null);
+    }
+
+    public static void rememberSemesters(Context context, Request request, JSONArray records) {
+        if (!isSemesterList(request) || records == null) return;
+        withLock(context, generation -> {
+            if (!request.generation.equals(generation)) return null;
+            JSONArray checked = normalizedSemesters(records);
+            if (checked != null) {
+                writeFile(semestersFile(context, request), checked.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            return null;
+        }, null);
+    }
+
+    private static boolean isSemesterList(Request request) {
+        return request != null && request.semester.isEmpty() && request.week == 0 && request.day == null;
+    }
+
+    private static JSONArray normalizedSemesters(JSONArray records) throws JSONException {
+        if (records.length() == 0) return null;
+        JSONArray normalized = new JSONArray();
+        Set<String> ids = new HashSet<>();
+        int current = 0;
+        for (int index = 0; index < records.length(); index++) {
+            JSONObject row = records.getJSONObject(index);
+            String id = semesterText(row.opt("dm"));
+            String label = semesterText(row.opt("mc"));
+            if (missing(id) || missing(label) || !ids.add(id)) return null;
+            boolean active = "1".equals(row.optString("dqxq").trim());
+            if (active) current++;
+            normalized.put(new JSONObject().put("dm", id).put("mc", label).put("dqxq", active ? "1" : "0"));
+        }
+        return current == 1 ? normalized : null;
+    }
+
+    private static String semesterText(Object value) {
+        return value instanceof String || value instanceof Number ? value.toString().trim() : "";
     }
 
     private static Request newRequest(Context context, String account, String semester, int week, String day) {
@@ -353,6 +405,10 @@ public final class OwnWeekCache {
 
     private static File currentSemesterFile(Context context, Request request) {
         return new File(root(context, request.generation), request.account + "-current-term");
+    }
+
+    private static File semestersFile(Context context, Request request) {
+        return new File(root(context, request.generation), request.account + "-semesters.json");
     }
 
     private static String fileName(int week) {
