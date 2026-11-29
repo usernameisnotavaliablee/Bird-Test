@@ -112,3 +112,11 @@
 - 新产物：`patch/out/qx-454-probe-roster.apk`，74,212,501 字节，SHA-256 `2569e4f56d10a3e17622a0fc98c0f166d6267482fba6fcea89f724b33ab469e4`；v1/v2/v3 验签通过。
 - 实装：Android 11 Play Store `user/release-keys` 镜像安装成功，冷启动进入原生 `LoginActivity`；尝试启动已删除的 `qx.OfflineTimetableActivity` 返回 Activity 不存在。
 - 结论：最终 APK 不再包含独立课表界面或独立 App；缓存数据只供喜鹊儿原生页面使用。
+
+## 2026-11-29 16:20 +0800 · 修复原生页面转圈入口
+
+- 反馈：用户实测冷启动仍转圈、首页和课表均等待网络；断网时被清登录态。
+- 根因：此前只在 `da.b.o` 的旧 ACache 计时器末端短路，`Home_F` / `WeekCourseFragment` 仍先进入 `da.b.n` 创建请求和等待状态；开屏版本/自动登录失败回调仍直接清缓存或跳登录。
+- 修复：在 `da.b.n` 入口依次同步处理缓存版本、本人原生课表/学期缓存、缓存登录；命中直接回调原生页面并返回，不再创建转圈/倒计时。后台刷新改为 800ms 后静默进入原网络链；静默请求不再读取旧 ACache。
+- 登录保护：`LogoImageActivity$a/$b/$l/$p` 与 `Main$s/$t/$u` 的启动失败回调在有本地会话时转回原生 `Main`，不再清空缓存登录。
+- 新产物：`patch/out/qx-454-probe-roster.apk`，SHA-256 `c3d34ab99375e592c8175cb3a02fddb9980bcbe1ef99eb5a9f7d76f08f2ee2e1`；v1/v2/v3 验签通过，Android 11 user 镜像安装并冷启动无崩溃。

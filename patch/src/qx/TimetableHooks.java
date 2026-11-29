@@ -54,12 +54,16 @@ public final class TimetableHooks {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final long SILENT_LOGIN_INTERVAL_MS = 60_000L;
     private static final int LONG_TTL_SECONDS = 31536000;
+    private static final String MAIN_CLASS =
+            "com.kingosoft.activity_kb_common.ui.activity.frame.Main";
 
     private static final Map<Object, Map<String, String>> OWN_INPUTS =
             Collections.synchronizedMap(new WeakHashMap<Object, Map<String, String>>());
     private static final Set<Object> SILENT_REQUESTS =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Object, Boolean>()));
     private static final Set<Object> BYPASS_LOGIN_CACHE_REQUESTS =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Object, Boolean>()));
+    private static final Set<Object> REFRESH_SCHEDULED =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Object, Boolean>()));
 
     private static long lastSilentLoginAt;
@@ -228,6 +232,121 @@ public final class TimetableHooks {
         } else {
             OWN_INPUTS.remove(req);
         }
+    }
+
+    /**
+     * 在 da.b.n 进入旧 ACache/转圈逻辑之前，直接把本人原生页面需要的缓存同步回原回调。
+     * 返回值 true 时调用方必须立即 return，不再创建 CountDownTimer 或网络请求。
+     *
+     * Lqx/TimetableHooks;->tryCachedTimetable(
+     *   Lda/b;Landroid/content/Context;Ljava/util/Map;Lda/b$f;Ljava/lang/String;Lda/b$e;)Z
+     */
+    public static boolean tryCachedTimetable(final b req, Context ctx, Map params,
+                                             final b.f callback, final String tag,
+                                             final b.e mode) {
+        if (req == null || ctx == null || params == null) return false;
+        Map<String, String> input = OWN_INPUTS.get(req);
+        PersonMessage person = j0.a;
+        if (input == null || person == null
+                || !OwnTimetableRequest.matches(input, person.xxdm, person.userid, person.usertype)) {
+            return false;
+        }
+        String action = input.get("action");
+        String step = input.get("step");
+        String semester = input.get("xnxq");
+        if (isBlank(semester)) {
+            semester = OwnTimetableStore.resolveCurrentSemester(
+                    ctx, person.xxdm, person.userid, person.usertype);
+        }
+        final String body;
+        if ("xnxq".equals(step)) {
+            OwnTimetableStore.Request list = OwnTimetableStore.semesterList(
+                    ctx, person.xxdm, person.userid, person.usertype);
+            JSONArray rows = OwnTimetableStore.readSemesters(ctx, list);
+            if (rows == null || rows.length() == 0) return false;
+            try {
+                body = new JSONObject().put("xnxq", rows).toString();
+            } catch (JSONException impossible) {
+                return false;
+            }
+        } else if ("getKb".equals(action)
+                && ("kbdetail_bz".equals(step) || "kbdetail_bz_1".equals(step))) {
+            int week = integer(input.get("week"), 0);
+            OwnTimetableStore.Request slot = OwnTimetableStore.request(
+                    ctx, person.xxdm, person.userid, person.usertype, semester, week);
+            String stored = OwnTimetableStore.read(ctx, slot, new Date());
+            if (stored == null) return false;
+            if ("kbdetail_bz_1".equals(step)) {
+                try {
+                    JSONObject schedule = new JSONObject(stored);
+                    JSONArray remarks = schedule.optJSONArray("bz");
+                    body = new JSONObject().put("bz", remarks == null ? new JSONArray() : remarks).toString();
+                } catch (JSONException invalid) {
+                    return false;
+                }
+            } else {
+                body = stored;
+            }
+        } else {
+            return false;
+        }
+
+        Log.i(TAG, "native cache hit action=" + action + " step=" + step
+                + " tag=" + tag + " bytes=" + body.length());
+        deliver(callback, body);
+        scheduleBackgroundRefresh(req, ctx, tag, mode);
+        return true;
+    }
+
+    /**
+     * 版本检查请求在缓存会话存在时直接返回非升级响应，避免 30 秒开屏等待。
+     */
+    public static boolean tryCachedVersion(final b req, Context ctx, final b.f callback) {
+        if (req == null || ctx == null || callback == null || !hasCachedSession(ctx)) return false;
+        String url;
+        try {
+            url = req.u();
+        } catch (Throwable ignored) {
+            return false;
+        }
+        if (url == null || (!url.contains("wapCheckVersion.jsp")
+                && !url.contains("getXiqueerVer"))) {
+            return false;
+        }
+        Log.i(TAG, "cached version check bypass");
+        deliver(callback, "{\"versioncode\":\"0\"}");
+        return true;
+    }
+
+    private static void deliver(final b.f callback, final String body) {
+        if (callback == null) return;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            callback.callback(body);
+        } else {
+            MAIN.post(new Runnable() {
+                @Override
+                public void run() {
+                    callback.callback(body);
+                }
+            });
+        }
+    }
+
+    private static void scheduleBackgroundRefresh(final b req, final Context ctx,
+                                                   final String tag, final b.e mode) {
+        if (!i0.c(ctx) || !REFRESH_SCHEDULED.add(req)) return;
+        MAIN.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                REFRESH_SCHEDULED.remove(req);
+                try {
+                    SILENT_REQUESTS.add(req);
+                    req.o(ctx, tag, mode, Boolean.FALSE);
+                } catch (Throwable t) {
+                    Log.w(TAG, "native background refresh failed", t);
+                }
+            }
+        }, 800L);
     }
 
     private static void observe(b req, String raw) {
@@ -598,6 +717,35 @@ public final class TimetableHooks {
     public static boolean shouldAllowSessionWipe() {
         Context ctx = BaseApplication.u;
         return ctx == null || explicitLogoutPending || !hasCachedSession(ctx);
+    }
+
+    /**
+     * 开屏自动登录/版本请求失败时，有本地会话就回到原生 Main，不再清登录跳回登录页。
+     */
+    public static boolean handleStartupError(Context ctx) {
+        if (ctx == null || !hasCachedSession(ctx)) return false;
+        if (MAIN_CLASS.equals(ctx.getClass().getName())) {
+            Log.i(TAG, "startup failure ignored on native Main");
+            return true;
+        }
+        try {
+            android.content.Intent intent = new android.content.Intent();
+            intent.setClassName(ctx.getPackageName(), MAIN_CLASS);
+            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            if (!(ctx instanceof Activity)) {
+                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            ctx.startActivity(intent);
+            if (ctx instanceof Activity) {
+                ((Activity) ctx).finish();
+            }
+            Log.i(TAG, "startup failure -> cached native Main");
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "startup recovery failed", t);
+            return false;
+        }
     }
 
     /** Lqx/TimetableHooks;->shouldPreserveLoginCache(Landroid/content/Context;)Z */
