@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Idempotent smali hooks for the real 2.6.454 apktool tree.
+
+The qx implementation lives in classes7.dex.  This script only adds tiny
+static calls in the existing smali; it does not compile jadx Java output.
+
+Usage:
+    patch_smali.py <apktool-tree>
+    patch_smali.py --check <apktool-tree>
+"""
+
+import os
+import re
+import sys
+
+
+DA = "smali_classes3/da/b.smali"
+YB = "smali_classes3/yb/f.smali"
+BASE = "smali_classes2/com/kingosoft/activity_kb_common/BaseApplication.smali"
+LOGOUT = (
+    "smali_classes2/com/kingosoft/activity_kb_common/"
+    "ui/activity/settings/SetActivity$k.smali"
+)
+
+
+def read(path):
+    with open(path, encoding="utf-8") as stream:
+        return stream.read()
+
+
+def write(path, text):
+    with open(path, "w", encoding="utf-8") as stream:
+        stream.write(text)
+
+
+def method_block(text, signature):
+    start = text.find(".method " + signature + "\n")
+    if start < 0:
+        raise SystemExit("missing method: " + signature)
+    end = text.find(".end method", start)
+    if end < 0:
+        raise SystemExit("unterminated method: " + signature)
+    return start, end + len(".end method\n")
+
+
+def replace_method(text, signature, body):
+    start, end = method_block(text, signature)
+    return text[:start] + body + text[end:]
+
+
+def insert_after_locals(text, signature, snippet, marker):
+    if marker in text:
+        return text, False
+    start, end = method_block(text, signature)
+    block = text[start:end]
+    match = re.search(r"^    \.locals\s+\d+\n", block, re.M)
+    if not match:
+        raise SystemExit("missing .locals in " + signature)
+    at = start + match.end()
+    # Method annotations belong between the method signature and .locals.
+    # Some apktool versions preserve a stray annotation after .locals; keep
+    # the hook after the complete annotation block in either case.
+    rest = block[match.end():]
+    annotation = re.search(r"(?:^|\n)    \.annotation\b.*?\n    \.end annotation\n", rest, re.S)
+    if annotation and not rest[:annotation.start()].strip():
+        at += annotation.end()
+    return text[:at] + snippet + text[at:], True
+
+
+def insert_before(text, anchor, snippet, marker):
+    if marker in text:
+        return text, False
+    count = text.count(anchor)
+    if count != 1:
+        raise SystemExit("anchor count %d for %r" % (count, anchor))
+    return text.replace(anchor, snippet + anchor, 1), True
+
+
+def insert_after(text, anchor, snippet, marker):
+    if marker in text:
+        return text, False
+    count = text.count(anchor)
+    if count != 1:
+        raise SystemExit("anchor count %d for %r" % (count, anchor))
+    return text.replace(anchor, anchor + snippet, 1), True
+
+
+def patch_da(tree):
+    path = os.path.join(tree, DA)
+    text = read(path)
+
+    text, record = insert_after_locals(
+        text,
+        "public y(Ljava/util/Map;)V",
+        "\n    invoke-static {p0, p1}, "
+        "Lqx/TimetableHooks;->recordOwnInput(Lda/b;Ljava/util/Map;)V\n",
+        "TimetableHooks;->recordOwnInput",
+    )
+
+    text, wrap = insert_after_locals(
+        text,
+        "public v(Lda/b$f;)V",
+        "\n    invoke-static {p0, p1}, "
+        "Lqx/TimetableHooks;->wrapCallback(Lda/b;Lda/b$f;)Lda/b$f;\n"
+        "    move-result-object p1\n",
+        "TimetableHooks;->wrapCallback",
+    )
+
+    text, login = insert_after_locals(
+        text,
+        "public n(Landroid/content/Context;Ljava/lang/String;Lda/b$e;)Ljava/lang/String;",
+        "\n"
+        "    iget-object v1, p0, Lda/b;->l:Ljava/util/Map;\n"
+        "    iget-object v2, p0, Lda/b;->r:Lda/b$f;\n"
+        "    move-object/from16 v3, p1\n"
+        "    invoke-static {p0, v3, v1, v2}, "
+        "Lqx/TimetableHooks;->tryCachedLogin("
+        "Lda/b;Landroid/content/Context;Ljava/util/Map;Lda/b$f;)Z\n"
+        "    move-result v0\n"
+        "    if-eqz v0, :qx_login_cache_miss\n"
+        "    const-string v0, \"\"\n"
+        "    return-object v0\n"
+        "    :qx_login_cache_miss\n",
+        "TimetableHooks;->tryCachedLogin",
+    )
+
+    text, cache = insert_after(
+        text,
+        "    .line 15\n"
+        "    :goto_1\n"
+        "    new-instance v0, Lda/b$b;\n",
+        "\n"
+        "    invoke-static {p0, p1, v11}, "
+        "Lqx/TimetableHooks;->deliverAcacheHit("
+        "Lda/b;Landroid/content/Context;Ljava/lang/String;)Z\n"
+        "    move-result v12\n"
+        "    if-eqz v12, :cond_qx_keep_cached_timer\n"
+        "    goto :cond_4\n"
+        "    :cond_qx_keep_cached_timer\n",
+        "TimetableHooks;->deliverAcacheHit",
+    )
+
+    write(path, text)
+    return record, wrap, login, cache
+
+
+def patch_version(tree):
+    path = os.path.join(tree, YB)
+    text = read(path)
+    text, changed = insert_after_locals(
+        text,
+        "public b(Lxb/b;)V",
+        "\n"
+        "    invoke-static {p0, p1}, "
+        "Lqx/TimetableHooks;->interceptVersionCheck(Lyb/f;Lxb/b;)Z\n"
+        "    move-result v0\n"
+        "    if-eqz v0, :qx_version_continue\n"
+        "    return-void\n"
+        "    :qx_version_continue\n",
+        "TimetableHooks;->interceptVersionCheck",
+    )
+    write(path, text)
+    return changed
+
+
+def patch_base(tree):
+    path = os.path.join(tree, BASE)
+    text = read(path)
+    text, ready = insert_after(
+        text,
+        "    sput-object p0, Lcom/kingosoft/activity_kb_common/BaseApplication;->r:Lcom/kingosoft/activity_kb_common/BaseApplication;\n",
+        "\n    invoke-static {p0}, "
+        "Lqx/TimetableHooks;->onBaseApplicationReady(Landroid/content/Context;)V\n",
+        "TimetableHooks;->onBaseApplicationReady",
+    )
+    text, clear = insert_after_locals(
+        text,
+        "public C()V",
+        "\n"
+        "    invoke-static {}, Lqx/TimetableHooks;->shouldAllowSessionWipe()Z\n"
+        "    move-result v0\n"
+        "    if-nez v0, :qx_allow_wipe_c\n"
+        "    return-void\n"
+        "    :qx_allow_wipe_c\n",
+        "TimetableHooks;->shouldAllowSessionWipe()Z",
+    )
+    text, force = insert_after_locals(
+        text,
+        "public F(Landroid/content/Context;Lda/b$h;Z)V",
+        "\n"
+        "    invoke-static {p1, p3}, "
+        "Lqx/TimetableHooks;->shouldAllowSessionWipe(Landroid/content/Context;Z)Z\n"
+        "    move-result v0\n"
+        "    if-nez v0, :qx_allow_wipe_f\n"
+        "    return-void\n"
+        "    :qx_allow_wipe_f\n",
+        "TimetableHooks;->shouldAllowSessionWipe(Landroid/content/Context;Z)Z",
+    )
+    write(path, text)
+    return ready, clear, force
+
+
+def patch_logout(tree):
+    path = os.path.join(tree, LOGOUT)
+    text = read(path)
+    anchor = "    invoke-interface {p1}, Landroid/content/DialogInterface;->cancel()V\n"
+    snippet = (
+        "\n"
+        + "    iget-object v0, p0, "
+          "Lcom/kingosoft/activity_kb_common/ui/activity/settings/SetActivity$k;->"
+          "a:Lcom/kingosoft/activity_kb_common/ui/activity/settings/SetActivity;\n"
+        + "    invoke-static {v0}, "
+          "Lcom/kingosoft/activity_kb_common/ui/activity/settings/SetActivity;->"
+          "K0(Lcom/kingosoft/activity_kb_common/ui/activity/settings/SetActivity;)"
+          "Landroid/content/Context;\n"
+        + "    move-result-object v0\n"
+        + "    invoke-static {v0}, "
+          "Lqx/TimetableHooks;->onExplicitLogout(Landroid/content/Context;)V\n"
+    )
+    text, changed = insert_after(
+        text,
+        anchor,
+        snippet,
+        "TimetableHooks;->onExplicitLogout",
+    )
+    write(path, text)
+    return changed
+
+
+def check(tree):
+    checks = {
+        DA: (
+            "TimetableHooks;->recordOwnInput",
+            "TimetableHooks;->wrapCallback",
+            "TimetableHooks;->tryCachedLogin",
+            "TimetableHooks;->deliverAcacheHit",
+        ),
+        YB: ("TimetableHooks;->interceptVersionCheck",),
+        BASE: (
+            "TimetableHooks;->onBaseApplicationReady",
+            "TimetableHooks;->shouldAllowSessionWipe()Z",
+            "TimetableHooks;->shouldAllowSessionWipe(Landroid/content/Context;Z)Z",
+        ),
+        LOGOUT: ("TimetableHooks;->onExplicitLogout",),
+    }
+    ok = True
+    for relative, markers in checks.items():
+        path = os.path.join(tree, relative)
+        try:
+            text = read(path)
+        except OSError as exc:
+            print("INVALID %s: %s" % (relative, exc))
+            ok = False
+            continue
+        missing = [marker for marker in markers if marker not in text]
+        if missing:
+            print("INVALID %s: missing %s" % (relative, ", ".join(missing)))
+            ok = False
+        else:
+            print("OK %s" % relative)
+    return 0 if ok else 1
+
+
+def main(argv):
+    args = [arg for arg in argv[1:] if arg != "--check"]
+    checking = len(args) != len(argv) - 1
+    if len(args) != 1:
+        raise SystemExit(__doc__)
+    tree = args[0].rstrip("/")
+    if not os.path.isdir(tree):
+        raise SystemExit("not an apktool tree: " + tree)
+    if checking:
+        return check(tree)
+
+    da = patch_da(tree)
+    version = patch_version(tree)
+    base = patch_base(tree)
+    logout = patch_logout(tree)
+    print("da.b: record=%s wrap=%s login=%s acache=%s" % da)
+    print("yb.f: version=%s" % version)
+    print("BaseApplication: hydrate=%s clear_guard=%s forced_login_guard=%s" % base)
+    print("SetActivity$k: logout=%s" % logout)
+    return check(tree)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

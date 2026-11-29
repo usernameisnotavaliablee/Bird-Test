@@ -108,16 +108,28 @@ def patch_special(root, path, rules):
     full = "%s/%s" % (root, path)
     with open(full, encoding="utf-8") as f:
         txt = f.read()
+
+    # TeaInfoActivity$b / ClassmateInfoActivity$a 末尾死分支（equals("1")）在 apktool b->d 后
+    # 可能把 :cond_1 重编号成 :cond_0；只修补 "1" 死分支之前且尚未含 nop 的区域，保证幂等。
+    prefix, sep, suffix = txt, "", ""
+    if path.endswith(("TeaInfoActivity$b.smali", "ClassmateInfoActivity$a.smali")):
+        marker = '    const-string v0, "1"\n'
+        idx = txt.find(marker)
+        if idx > 0:
+            prefix, suffix = txt[:idx], txt[idx:]
+        if "    move-result p1\n\n    nop\n" in prefix:
+            return 0
+
     n = 0
     for old, new in rules:
-        c = txt.count(old)
+        c = prefix.count(old)
         if c == 0:
             continue
-        txt = txt.replace(old, new)
+        prefix = prefix.replace(old, new)
         n += c
     if n:
         with open(full, "w", encoding="utf-8") as f:
-            f.write(txt)
+            f.write(prefix + suffix)
     return n
 
 

@@ -1,0 +1,752 @@
+package qx;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+
+import com.google.gson.GsonBuilder;
+import com.kingosoft.activity_kb_common.BaseApplication;
+import com.kingosoft.activity_kb_common.bean.KeBiaoDetailBean;
+import com.kingosoft.activity_kb_common.bean.PersonMessage;
+import com.kingosoft.activity_kb_common.bean.SelectItem;
+import com.kingosoft.activity_kb_common.ui.activity.zgjbxx.e;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.net.ConnectException;
+import java.lang.reflect.Proxy;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
+
+import da.b;
+import okhttp3.Call;
+import t9.e1;
+import t9.i0;
+import t9.j0;
+import t9.l0;
+
+/**
+ * 供 smali 最小钩子调用的集中式纯 Java 逻辑层。
+ * 覆盖：
+ *   1. BaseApplication.R() 早期会话/直连模式/TTL 水合
+ *   2. yb.f.b(xb.b) 仅对 LogoImageActivity$l 与 Main$s 在有有效本地会话时秒过 wapCheckVersion.jsp（保持 AboutpgActivity / Me_F 原样）
+ *   3. da.b 登录秒返（getLoginInfoNew zddl=1 & getThirdLoginInfoNew）+ 静默非破坏性后台刷新 + ACache 0ms 秒返 + 静默 SWR + 断网保护
+ *   4. BaseApplication.F/C、LogoImageActivity$a/$b/$p、Main$t/$u、ca.f.a/e、v9.a 的会话与缓存保护（同时保留 SetActivity$k 显式退出清理）
+ *   5. Home_F / WeekCourseFragment 通用缓存同步辅助
+ */
+public final class TimetableHooks {
+    private static final String TAG = "qx";
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final long SILENT_LOGIN_INTERVAL_MS = 60_000L;
+    private static final int LONG_TTL_SECONDS = 31536000;
+
+    private static final Map<Object, Map<String, String>> OWN_INPUTS =
+            Collections.synchronizedMap(new WeakHashMap<Object, Map<String, String>>());
+    private static final Set<Object> SILENT_REQUESTS =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Object, Boolean>()));
+    private static final Set<Object> BYPASS_LOGIN_CACHE_REQUESTS =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Object, Boolean>()));
+
+    private static long lastSilentLoginAt;
+    private static boolean silentLoginInFlight;
+    private static volatile boolean explicitLogoutPending;
+
+    private TimetableHooks() {
+    }
+
+    // ───────────────────────── 1. 启动水合 & 会话判定 ─────────────────────────
+
+    /** Lqx/TimetableHooks;->onBaseApplicationReady(Landroid/content/Context;)V */
+    public static void onBaseApplicationReady(Context ctx) {
+        if (ctx == null) return;
+        try {
+            ensureHydrated(ctx);
+        } catch (Throwable t) {
+            Log.w(TAG, "onBaseApplicationReady failed", t);
+        }
+    }
+
+    /** 确保 j0.a、wsxk.zx.d、BaseApplication.B0 在快捷方式直达/离线启动时完成水合。 */
+    public static synchronized void ensureHydrated(Context ctx) {
+        if (ctx == null) return;
+        String topic = ctx.getSharedPreferences("AllTopic", 0).getString("topic", "null");
+        if (!"1".equals(topic)) return;
+        String loginJson = new q7.a(ctx).E();
+        if (isBlank(loginJson)) return;
+        if (j0.a == null || isBlank(j0.a.userid)) {
+            j0.g(ctx);
+        }
+        if (BaseApplication.B0 == null || BaseApplication.B0.isEmpty()) {
+            e1.a(ctx);
+            onCacheConfigUpdated(ctx);
+        }
+    }
+
+    /** Lqx/TimetableHooks;->hasCachedSession(Landroid/content/Context;)Z */
+    public static boolean hasCachedSession(Context ctx) {
+        if (ctx == null) return false;
+        ensureHydrated(ctx);
+        String topic = ctx.getSharedPreferences("AllTopic", 0).getString("topic", "null");
+        if (!"1".equals(topic)) return false;
+        q7.a prefs = new q7.a(ctx);
+        String loginJson = prefs.E();
+        if (isBlank(loginJson) || !loginJson.trim().startsWith("{")) return false;
+        PersonMessage person = j0.a;
+        if (person == null || isBlank(person.userid)) return false;
+        return !isBlank(person.pwdStr) || !isBlank(prefs.d()) || !isBlank(prefs.e0());
+    }
+
+    // ───────────────────────── 2. 开屏版本检查秒过 ─────────────────────────
+
+    /** Lqx/TimetableHooks;->interceptVersionCheck(Lyb/f;Lxb/b;)Z */
+    public static boolean interceptVersionCheck(final yb.f call, final xb.b cb) {
+        if (call == null || cb == null) return false;
+        String cls = cb.getClass().getName();
+        boolean isLogo = "com.kingosoft.activity_kb_common.LogoImageActivity$l".equals(cls);
+        boolean isMain = "com.kingosoft.activity_kb_common.ui.activity.frame.Main$s".equals(cls);
+        if (!isLogo && !isMain) {
+            return false;
+        }
+        Context ctx = BaseApplication.u;
+        if (!hasCachedSession(ctx)) {
+            return false;
+        }
+        if (isMain && (j0.a == null || isBlank(j0.a.pwdStr))) {
+            return false;
+        }
+        try {
+            /*
+             * 开屏版本接口没有本地缓存可复用，也不能等待 30 秒网络超时。
+             * 回调只需要一个可 cancel 的 Call；用调用时生成的代理满足该接口，
+             * 不伪造业务响应，保存的原登录响应仍由后续 auto-login 路径使用。
+             */
+            final Call okCall = noopCall();
+            MAIN.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        cb.d(okCall, new IOException("cached_session_bypass"), 0);
+                    } catch (Throwable t) {
+                        Log.w(TAG, "version bypass callback failed", t);
+                    }
+                }
+            });
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "interceptVersionCheck failed", t);
+            return false;
+        }
+    }
+
+    private static Call noopCall() {
+        return (Call) Proxy.newProxyInstance(
+                Call.class.getClassLoader(),
+                new Class<?>[]{Call.class},
+                new InvocationHandler() {
+                    @Override
+                    public Object invoke(Object proxy, Method method, Object[] args) {
+                        String name = method.getName();
+                        Class<?> type = method.getReturnType();
+                        if ("cancel".equals(name) || type == Void.TYPE) return null;
+                        if (type == Boolean.TYPE) return Boolean.FALSE;
+                        if (type == Integer.TYPE) return Integer.valueOf(0);
+                        if (type == Long.TYPE) return Long.valueOf(0L);
+                        if (type == Float.TYPE) return Float.valueOf(0f);
+                        if (type == Double.TYPE) return Double.valueOf(0d);
+                        return null;
+                    }
+                });
+    }
+
+    // ───────────────────────── 3. da.b 请求过滤、登录缓存、ACache 与 SWR ─────────────────────────
+
+    /**
+     * 包住 da.b 的回调，在业务页面收到正常响应前落盘。只在 y(Map) 已确认这是
+     * 当前账号本人课表/学期请求时工作，不触碰他人页面或非本人请求。
+     *
+     * Lqx/TimetableHooks;->wrapCallback(Lda/b;Lda/b$f;)Lda/b$f;
+     */
+    public static b.f wrapCallback(b req, b.f original) {
+        if (req == null || original == null) return original;
+        return new ObservedCallback(req, original);
+    }
+
+    private static final class ObservedCallback implements b.f {
+        private final b request;
+        private final b.f delegate;
+
+        ObservedCallback(b request, b.f delegate) {
+            this.request = request;
+            this.delegate = delegate;
+        }
+
+        @Override
+        public void callback(String raw) {
+            try {
+                observe(request, raw);
+            } catch (Throwable t) {
+                Log.w(TAG, "observe timetable response failed", t);
+            }
+            delegate.callback(raw);
+        }
+
+        @Override
+        public void callbackError(Exception exc) {
+            delegate.callbackError(exc);
+        }
+
+        @Override
+        public boolean validate(String raw) {
+            return delegate.validate(raw);
+        }
+    }
+
+    /** Lqx/TimetableHooks;->recordOwnInput(Lda/b;Ljava/util/Map;)V — 必须在 da.b.y(Map) 开头调用（da.a.a 修改 map 之前）。 */
+    @SuppressWarnings("unchecked")
+    public static void recordOwnInput(b req, Map params) {
+        if (req == null) return;
+        SILENT_REQUESTS.remove(req);
+        PersonMessage person = j0.a;
+        if (person != null && params != null
+                && OwnTimetableRequest.matches(params, person.xxdm, person.userid, person.usertype)) {
+            OWN_INPUTS.put(req, new HashMap<String, String>(params));
+        } else {
+            OWN_INPUTS.remove(req);
+        }
+    }
+
+    private static void observe(b req, String raw) {
+        if (req == null || isBlank(raw)) return;
+        Map<String, String> input = OWN_INPUTS.get(req);
+        PersonMessage person = j0.a;
+        Context ctx = BaseApplication.u;
+        if (ctx == null) {
+            try {
+                BaseApplication app = BaseApplication.s();
+                ctx = app;
+            } catch (Throwable ignored) {
+            }
+        }
+        if (ctx == null || person == null || input == null
+                || !OwnTimetableRequest.matches(input, person.xxdm, person.userid, person.usertype)) {
+            return;
+        }
+        String action = input.get("action");
+        String step = input.get("step");
+        String semester = input.get("xnxq");
+        if ("xnxq".equals(step)) {
+            observeSemesters(ctx, person, input, raw);
+            return;
+        }
+        if (!"getKb".equals(action) || (!"kbdetail_bz".equals(step) && !"kbdetail_bz_1".equals(step))) {
+            return;
+        }
+        String body = normalize(input, raw, person);
+        if (isBlank(body) || !body.trim().startsWith("{")) return;
+        try {
+            JSONObject object = new JSONObject(body);
+            if ("kbdetail_bz_1".equals(step)) {
+                observeRemarks(ctx, person, input, body);
+                return;
+            }
+            int requested = integer(input.get("week"), 0);
+            OwnTimetableStore.Request weekRequest = OwnTimetableStore.request(
+                    ctx, person.xxdm, person.userid, person.usertype, semester, requested);
+            if (weekRequest == null) return;
+            Date now = new Date();
+            String displayed = OwnTimetableStore.read(ctx, weekRequest, now);
+            OwnTimetableStore.rememberChanged(ctx, weekRequest, displayed, object.toString(), now);
+            if (requested == 0) {
+                OwnTimetableStore.Request today = OwnTimetableStore.today(
+                        ctx, person.xxdm, person.userid, person.usertype, semester, now);
+                if (today != null) {
+                    OwnTimetableStore.rememberChanged(ctx, today, null, object.toString(), now);
+                }
+                syncLegacyCaches(ctx, object.toString());
+            }
+            OwnSemesterPrefetch.afterQuery(ctx, weekRequest, semester, object.toString());
+        } catch (JSONException invalid) {
+            Log.w(TAG, "timetable response is not JSON");
+        }
+    }
+
+    private static void observeSemesters(Context ctx, PersonMessage person,
+                                         Map<String, String> input, String raw) {
+        try {
+            String body = normalize(input, raw, person);
+            if (isBlank(body)) return;
+            Object parsed = body.trim();
+            JSONArray rows = null;
+            if (parsed.toString().startsWith("{")) {
+                JSONObject object = new JSONObject(body);
+                rows = object.optJSONArray("xnxq");
+                if (rows == null) rows = object.optJSONArray("list");
+            } else if (parsed.toString().startsWith("[")) {
+                rows = new JSONArray(body);
+            }
+            if (rows == null || rows.length() == 0) return;
+            OwnTimetableStore.Request request = OwnTimetableStore.semesterList(
+                    ctx, person.xxdm, person.userid, person.usertype);
+            OwnTimetableStore.rememberSemesters(ctx, request, rows);
+        } catch (JSONException invalid) {
+            Log.w(TAG, "semester response is not JSON");
+        }
+    }
+
+    private static void observeRemarks(Context ctx, PersonMessage person,
+                                       Map<String, String> input, String body) {
+        try {
+            String semester = input.get("xnxq");
+            int requested = integer(input.get("week"), 0);
+            OwnTimetableStore.Request week = OwnTimetableStore.request(ctx,
+                    person.xxdm, person.userid, person.usertype, semester, requested == 0 ? 0 : requested);
+            if (week == null) return;
+            Date now = new Date();
+            String previous = OwnTimetableStore.read(ctx, week, now);
+            JSONObject remarks = new JSONObject(body);
+            JSONArray bz = remarks.optJSONArray("bz");
+            if (previous == null || bz == null) return;
+            JSONObject merged = new JSONObject(previous);
+            merged.put("bz", bz);
+            OwnTimetableStore.rememberChanged(ctx, week, previous, merged.toString(), now);
+        } catch (JSONException invalid) {
+            Log.w(TAG, "remarks response is not JSON");
+        }
+    }
+
+    private static String normalize(Map<String, String> input, String raw, PersonMessage person) {
+        if ("0".equals(com.kingosoft.activity_kb_common.ui.activity.wsxk.zx.d.c)
+                && "getKb".equals(input.get("action"))) {
+            String shortUser = person.userid.substring(person.userid.indexOf('_') + 1);
+            return t9.m.f(raw, person.xxdm, shortUser, "TEA".equals(person.usertype));
+        }
+        return raw;
+    }
+
+    private static int integer(String value, int fallback) {
+        if (isBlank(value)) return fallback;
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException invalid) {
+            return fallback;
+        }
+    }
+
+    /** Lqx/TimetableHooks;->refreshOwnTimetableSilently(Lda/b;Landroid/content/Context;Ljava/lang/String;Lda/b$e;)V */
+    public static void refreshOwnTimetableSilently(b req, Context ctx, String tag, b.e mode) {
+        if (req == null || ctx == null) return;
+        PersonMessage person = j0.a;
+        Map<String, String> input = OWN_INPUTS.get(req);
+        if (person == null || !OwnTimetableRequest.matches(input, person.xxdm, person.userid, person.usertype)) {
+            return;
+        }
+        SILENT_REQUESTS.add(req);
+        req.r(ctx, tag, mode, Boolean.FALSE);
+    }
+
+    /** Lqx/TimetableHooks;->isSilent(Lda/b;)Z */
+    public static boolean isSilent(b req) {
+        return req != null && SILENT_REQUESTS.contains(req);
+    }
+
+    /** Lqx/TimetableHooks;->markBypassLoginCache(Lda/b;)V */
+    public static void markBypassLoginCache(b req) {
+        if (req != null) {
+            BYPASS_LOGIN_CACHE_REQUESTS.add(req);
+        }
+    }
+
+    /** Lqx/TimetableHooks;->tryCachedLogin(Lda/b;Landroid/content/Context;Ljava/util/Map;Lda/b$f;)Z */
+    @SuppressWarnings("unchecked")
+    public static boolean tryCachedLogin(b req, Context ctx, Map params, final b.f cb) {
+        if (req == null || ctx == null || params == null || cb == null) return false;
+        if (BYPASS_LOGIN_CACHE_REQUESTS.contains(req)) return false;
+
+        Object actionObj = params.get("action");
+        String action = actionObj instanceof String ? (String) actionObj : null;
+        if (action == null) return false;
+
+        boolean autoStandard = "getLoginInfoNew".equals(action) && "1".equals(params.get("zddl"));
+        boolean autoThird = "getThirdLoginInfoNew".equals(action) && !"LoginActivity".equals(ctx.getClass().getSimpleName());
+        if (!autoStandard && !autoThird) return false;
+
+        final String cached = new q7.a(ctx).E();
+        if (isBlank(cached) || !cached.trim().startsWith("{")) return false;
+
+        ensureHydrated(ctx);
+        triggerSilentLoginRefresh(ctx, params);
+
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            cb.callback(cached);
+        } else {
+            MAIN.post(new Runnable() {
+                @Override
+                public void run() {
+                    cb.callback(cached);
+                }
+            });
+        }
+        return true;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void triggerSilentLoginRefresh(Context ctx, Map params) {
+        final Context appCtx = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        if (!i0.c(appCtx)) return;
+        long now = SystemClock.elapsedRealtime();
+        synchronized (TimetableHooks.class) {
+            if (silentLoginInFlight || (lastSilentLoginAt > 0 && now - lastSilentLoginAt < SILENT_LOGIN_INTERVAL_MS)) {
+                return;
+            }
+            silentLoginInFlight = true;
+            lastSilentLoginAt = now;
+        }
+        try {
+            PersonMessage person = j0.a;
+            if (person == null || isBlank(person.serviceUrl)) {
+                synchronized (TimetableHooks.class) {
+                    silentLoginInFlight = false;
+                }
+                return;
+            }
+            HashMap<String, String> copy = new HashMap<String, String>(params);
+            b bg = new b(appCtx, "1");
+            markBypassLoginCache(bg);
+            SILENT_REQUESTS.add(bg);
+            bg.B(person.serviceUrl + "/wap/wapController.jsp");
+            bg.y(copy);
+            bg.A("POST");
+            bg.v(new b.f() {
+                @Override
+                public void callback(String str) {
+                    synchronized (TimetableHooks.class) {
+                        silentLoginInFlight = false;
+                    }
+                    try {
+                        if (isBlank(str) || !str.trim().startsWith("{")) return;
+                        JSONObject obj = new JSONObject(str);
+                        if (!"0".equals(obj.optString("flag"))) return;
+                        if (isBlank(obj.optString("token"))) return;
+                        // 仅在有效成功登录响应时更新内存/SP 与 TTL，绝不触发销毁
+                        if (j0.k(obj, appCtx)) {
+                            j0.c(obj);
+                            new q7.a(appCtx).P0(str);
+                            v9.a.b(appCtx, obj);
+                            onCacheConfigUpdated(appCtx);
+                        }
+                    } catch (Throwable t) {
+                        Log.w(TAG, "silent login refresh parse skipped", t);
+                    }
+                }
+
+                @Override
+                public void callbackError(Exception exc) {
+                    synchronized (TimetableHooks.class) {
+                        silentLoginInFlight = false;
+                    }
+                }
+
+                @Override
+                public boolean validate(String str) {
+                    return true;
+                }
+            });
+            bg.q(appCtx, "login", b.e.a);
+        } catch (Throwable t) {
+            synchronized (TimetableHooks.class) {
+                silentLoginInFlight = false;
+            }
+            Log.w(TAG, "triggerSilentLoginRefresh failed", t);
+        }
+    }
+
+    /** Lqx/TimetableHooks;->deliverAcacheHit(Lda/b;Landroid/content/Context;Ljava/lang/String;)Z */
+    public static boolean deliverAcacheHit(final b req, Context ctx, final String cached) {
+        if (req == null || isBlank(cached)) return false;
+        if (isSilent(req)) {
+            return false;
+        }
+        removeDedupKey(req);
+        final b.f cb = req.r;
+        if (cb != null) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                cb.callback(cached);
+            } else {
+                MAIN.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        cb.callback(cached);
+                    }
+                });
+            }
+        }
+        return true;
+    }
+
+    /** Lqx/TimetableHooks;->shouldHandleOffline(Lda/b;Landroid/content/Context;Lg5/b;Ljava/lang/String;)Z */
+    public static boolean shouldHandleOffline(b req, Context ctx, g5.b spinner, String tag) {
+        if (ctx == null || i0.c(ctx)) return false;
+        if (spinner != null) {
+            try {
+                spinner.b();
+            } catch (Throwable ignored) {
+            }
+        }
+        removeDedupKey(req);
+        boolean silent = isSilent(req);
+        boolean isLoginScreen = "LoginActivity".equals(ctx.getClass().getSimpleName());
+        boolean suppressUi = silent || (!isLoginScreen && hasCachedSession(ctx)
+                && ("LogoImageActivity".equals(ctx.getClass().getSimpleName()) || isStartupOrTimetableTag(tag)));
+        if (suppressUi) {
+            if (req != null && req.r != null) {
+                try {
+                    req.r.callbackError(new ConnectException("offline"));
+                } catch (Throwable t) {
+                    Log.w(TAG, "offline callbackError failed", t);
+                }
+            }
+            return true;
+        }
+        // 非静默、非首页启动的普通断网交互请求：先通知 callbackError 防卡死，再交由原生提示横幅
+        if (!silent && !isLoginScreen && req != null && req.r != null) {
+            try {
+                req.r.callbackError(new ConnectException("offline"));
+            } catch (Throwable ignored) {
+            }
+        }
+        return false;
+    }
+
+    /** Lqx/TimetableHooks;->onNetworkError(Lda/b;Landroid/content/Context;Ljava/lang/String;Ljava/lang/Exception;)Z */
+    public static boolean onNetworkError(b req, Context ctx, String tag, Exception exc) {
+        if (req == null) return false;
+        boolean silent = isSilent(req);
+        boolean cachedLogoOrStartup = ctx != null && hasCachedSession(ctx)
+                && ("LogoImageActivity".equals(ctx.getClass().getSimpleName()) || isStartupOrTimetableTag(tag));
+        if (!silent && !cachedLogoOrStartup) {
+            return false;
+        }
+        if (req.r != null) {
+            try {
+                req.r.callbackError(exc != null ? exc : new ConnectException("network error"));
+            } catch (Throwable t) {
+                Log.w(TAG, "onNetworkError callbackError failed", t);
+            }
+        }
+        return true;
+    }
+
+    private static void removeDedupKey(b req) {
+        if (req == null || BaseApplication.O == null) return;
+        try {
+            BaseApplication.O.remove(req.u());
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static boolean isStartupOrTimetableTag(String tag) {
+        if (tag == null) return false;
+        return tag.startsWith("HOME_")
+                || tag.startsWith("KB_")
+                || "home".equals(tag)
+                || "hdb".equals(tag)
+                || "login".equals(tag)
+                || "meimage".equals(tag)
+                || "sysexit".equals(tag);
+    }
+
+    // ───────────────────────── 4. 会话与缓存保活守卫 ─────────────────────────
+
+    /** Lqx/TimetableHooks;->shouldSkipRestLogin(Lcom/kingosoft/activity_kb_common/BaseApplication;Landroid/content/Context;)Z */
+    public static boolean shouldSkipRestLogin(BaseApplication app, Context ctx) {
+        if (ctx == null || !i0.c(ctx)) {
+            if (app != null) {
+                try {
+                    app.H();
+                } catch (Throwable ignored) {
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /** Lqx/TimetableHooks;->shouldAllowSessionWipe(Landroid/content/Context;Z)Z */
+    public static boolean shouldAllowSessionWipe(Context ctx, boolean fromError) {
+        if (ctx == null) return false;
+        if (explicitLogoutPending) return true;
+        if (!hasCachedSession(ctx)) return true;
+        return false;
+    }
+
+    /** BaseApplication.C() 无 Context 参数时的同名守卫。 */
+    public static boolean shouldAllowSessionWipe() {
+        Context ctx = BaseApplication.u;
+        return ctx == null || explicitLogoutPending || !hasCachedSession(ctx);
+    }
+
+    /** Lqx/TimetableHooks;->shouldPreserveLoginCache(Landroid/content/Context;)Z */
+    public static boolean shouldPreserveLoginCache(Context ctx) {
+        return hasCachedSession(ctx);
+    }
+
+    /** Lqx/TimetableHooks;->fallbackLoginJson(Landroid/content/Context;)Ljava/lang/String; */
+    public static String fallbackLoginJson(Context ctx) {
+        if (!hasCachedSession(ctx)) return null;
+        String json = new q7.a(ctx).E();
+        return isBlank(json) ? null : json;
+    }
+
+    /** Lqx/TimetableHooks;->shouldSkipAcacheEviction(Landroid/content/Context;)Z */
+    public static boolean shouldSkipAcacheEviction(Context ctx) {
+        return ctx == null || hasCachedSession(ctx) || !i0.c(ctx);
+    }
+
+    /** Lqx/TimetableHooks;->onCacheConfigUpdated(Landroid/content/Context;)V */
+    public static void onCacheConfigUpdated(Context ctx) {
+        if (BaseApplication.B0 == null) {
+            BaseApplication.B0 = new HashMap<String, Integer>();
+        }
+        ensureLongTtl("getXtgn&xnxq");
+        ensureLongTtl("getKb&xnxq");
+        ensureLongTtl("getKb&kbdetail_bz");
+        ensureLongTtl("getKb&kbdetail_bz_1");
+    }
+
+    private static void ensureLongTtl(String key) {
+        Integer cur = BaseApplication.B0.get(key);
+        if (cur == null || cur.intValue() <= 1) {
+            BaseApplication.B0.put(key, Integer.valueOf(LONG_TTL_SECONDS));
+        }
+    }
+
+    /** Lqx/TimetableHooks;->onExplicitLogout(Landroid/content/Context;)V */
+    public static void onExplicitLogout(Context ctx) {
+        explicitLogoutPending = true;
+        if (ctx != null) {
+            OwnTimetableStore.clearOnLogout(ctx);
+        }
+    }
+
+    // ───────────────────────── 5. Home_F / WeekCourseFragment / 快捷入口辅助 ─────────────────────────
+
+    /** Lqx/TimetableHooks;->syncLegacyCaches(Landroid/content/Context;Ljava/lang/String;)V */
+    public static void syncLegacyCaches(Context ctx, String scheduleJson) {
+        if (ctx == null || isBlank(scheduleJson)) return;
+        try {
+            t8.c.b(scheduleJson);
+        } catch (Throwable ignored) {
+        }
+        try {
+            q7.a prefs = new q7.a(ctx);
+            prefs.z0(scheduleJson);
+            KeBiaoDetailBean bean = new GsonBuilder()
+                    .registerTypeAdapterFactory(new e())
+                    .create()
+                    .fromJson(scheduleJson, KeBiaoDetailBean.class);
+            if (bean != null) {
+                l0.c(prefs, bean, ctx);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "syncLegacyCaches failed", t);
+        }
+    }
+
+    /** Lqx/TimetableHooks;->normalizeResolvedSemesters(Lorg/json/JSONArray;)Lorg/json/JSONArray; */
+    public static JSONArray normalizeResolvedSemesters(JSONArray raw) {
+        if (raw == null || raw.length() == 0) return null;
+        try {
+            boolean hasActive = false;
+            for (int i = 0; i < raw.length(); i++) {
+                JSONObject row = raw.optJSONObject(i);
+                if (row != null && "1".equals(row.optString("dqxq").trim())) {
+                    hasActive = true;
+                    break;
+                }
+            }
+            JSONArray out = new JSONArray();
+            for (int i = 0; i < raw.length(); i++) {
+                JSONObject row = raw.getJSONObject(i);
+                String dm = row.opt("dm") == null ? "" : row.opt("dm").toString().trim();
+                String mc = row.opt("mc") == null ? "" : row.opt("mc").toString().trim();
+                String dqxq = hasActive ? row.optString("dqxq").trim() : (i == 0 ? "1" : "0");
+                out.put(new JSONObject().put("dm", dm).put("mc", mc).put("dqxq", "1".equals(dqxq) ? "1" : "0"));
+            }
+            return out;
+        } catch (JSONException invalid) {
+            return null;
+        }
+    }
+
+    /** Lqx/TimetableHooks;->parseSelectItems(Lorg/json/JSONArray;)Ljava/util/List; */
+    public static List<SelectItem> parseSelectItems(JSONArray cached) {
+        if (cached == null || cached.length() == 0) return null;
+        try {
+            List<SelectItem> list = new ArrayList<SelectItem>();
+            for (int i = 0; i < cached.length(); i++) {
+                JSONObject row = cached.getJSONObject(i);
+                SelectItem item = new SelectItem(row.getString("dm"), row.getString("mc"));
+                item.setDqxq(row.optString("dqxq", "0"));
+                list.add(item);
+            }
+            Collections.sort(list);
+            return list;
+        } catch (Exception invalid) {
+            return null;
+        }
+    }
+
+    /** Lqx/TimetableHooks;->sameSemesters(Lorg/json/JSONArray;Lorg/json/JSONArray;)Z */
+    public static boolean sameSemesters(JSONArray left, JSONArray right) {
+        if (left == right) return true;
+        if (left == null || right == null || left.length() != right.length()) return false;
+        for (int i = 0; i < left.length(); i++) {
+            JSONObject l = left.optJSONObject(i);
+            JSONObject r = right.optJSONObject(i);
+            if (l == null || r == null) return false;
+            if (!l.optString("dm").equals(r.optString("dm"))
+                    || !l.optString("mc").equals(r.optString("mc"))
+                    || !l.optString("dqxq").equals(r.optString("dqxq"))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Lqx/TimetableHooks;->isMainActive()Z */
+    public static boolean isMainActive() {
+        try {
+            BaseApplication app = BaseApplication.s();
+            if (app == null) return false;
+            List<Activity> activities = app.p();
+            if (activities == null) return false;
+            for (Activity act : activities) {
+                if (act != null && "com.kingosoft.activity_kb_common.ui.activity.frame.Main".equals(act.getClass().getName())
+                        && !act.isFinishing() && !act.isDestroyed()) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.trim().isEmpty() || "null".equalsIgnoreCase(s.trim());
+    }
+}
