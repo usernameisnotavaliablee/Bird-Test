@@ -96,3 +96,11 @@
 - 新增：App 内 `qx.OfflineTimetableActivity` 已实现并提交为 `a9fded7`，支持学期、周次、课程详情、缓存刷新和进入完整 App；JDK 17 与 D8 编译通过。
 - 基线：旧 `patch/out/qx-454-probe-roster.apk` 在 Android 11 arm64 模拟器重新安装成功，签名自检未触发，冷启动进入 `LoginActivity`。该包仍是 11 月 10 日旧产物，不能作为本轮交付。
 - 下一步：完成真实目标类 `smali` 插桩，执行 `patch/build_probe.sh` 新构建、验签、安装和冷启动/Shortcut 联调。
+
+## 2026-11-29 15:32 +0800 · 产出并安装真实 APK
+
+- 操作与文件：完成 `patch/patch_smali.py`，将回调包装、缓存登录、ACache 秒回、版本检查短路、BaseApplication 水合/会话守卫和显式注销接入真实 smali；执行 `QX_CLEAN=1 bash patch/build_probe.sh` 从官方 APK 和明文 DEX 重新构建。
+- 产物：`patch/out/qx-454-probe-roster.apk`，74,224,856 字节，SHA-256 `383f17fa55ca0789192f3496ffb9539493880885982a322241949306544f8dd4`；v1/v2/v3 验签通过，含 7 个 DEX 和 `qx.OfflineTimetableActivity`。
+- 模拟器：安装到 Android 11 Play Store `user/release-keys` 镜像，冷启动进入 `LoginActivity`；直接启动 `qx.OfflineTimetableActivity` 成功并截图到 `patch/evidence/qx-offline-fresh-user.png`。
+- 修复：首次安装测试发现 `da.b.o` 缓存短路造成 `VerifyError`；补上分支合流所需的类型值后重新构建、安装，登录页与 Shortcut 入口均不再崩溃。
+- 未完成：使用测试账号登录时服务端返回“无法连接教务系统”，因此尚未完成真实课表查询、预取和飞行模式冷启动验收。未把本地渲染结果当作真实账号数据。

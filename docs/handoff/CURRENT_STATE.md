@@ -1,6 +1,16 @@
 # 当前状态
 
-更新于 2026-11-29 完成断网学期恢复源码与测试后。操作过程见 [执行日志](EXECUTION_LOG.md)。
+更新于 2026-11-29 产出真实可安装魔改 APK 后。操作过程见 [执行日志](EXECUTION_LOG.md)。
+
+## 可直接安装的魔改 APK
+
+- 产物：`patch/out/qx-454-probe-roster.apk`，74,224,856 字节，2026-11-29 15:29 +0800。
+- SHA-256：`383f17fa55ca0789192f3496ffb9539493880885982a322241949306544f8dd4`。
+- 构建：官方 2.6.454 去壳扁平化 + 明文 DEX + 签名绕过 + 觅Ta门禁/名单补丁 + App 内离线课表快捷页 + 真实 smali 钩子。
+- 验签：`apksigner verify --verbose` 通过 v1/v2/v3；Android 11 Play Store `user/release-keys` 镜像安装成功，冷启动进入 `LoginActivity`。
+- 入口：APK 内 `qx.OfflineTimetableActivity` 可直接启动；桌面 Shortcut 资源已打入 `res/xml/shortcuts.xml`。
+- 已修：`da.b.o` 的 smali 缓存短路分支曾触发 `VerifyError`，现已在真实 APK 中修复并重新安装验证。
+- 未完成：使用有效账号登录后，首次课表查询、3 秒预取、飞行模式强杀重进 `Main` 和桌面长按 Shortcut 的完整数据链路。当前测试账号登录返回“无法连接教务系统”，不能将本地渲染截图冒充真实账号验收。
 
 ## 主线：喜鹊儿 App 内本人课表缓存
 

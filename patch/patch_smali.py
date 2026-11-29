@@ -135,6 +135,7 @@ def patch_da(tree):
         "Lda/b;Landroid/content/Context;Ljava/lang/String;)Z\n"
         "    move-result v12\n"
         "    if-eqz v12, :cond_qx_keep_cached_timer\n"
+        "    const-string v0, \"0\"\n"
         "    goto :cond_4\n"
         "    :cond_qx_keep_cached_timer\n",
         "TimetableHooks;->deliverAcacheHit",
