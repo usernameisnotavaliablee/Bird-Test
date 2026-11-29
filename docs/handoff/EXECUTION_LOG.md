@@ -87,3 +87,12 @@
 - 操作与文件：`OwnWeekCache` 按账号和会话持久化学期编号、名称及当前标记。`home-cache.patch` 写入首页正常取得的列表。`week-cache.patch` 写入周课表正常取得的列表，原生视图创建后在断网时恢复选项及当前学期。原登录、开屏和会话检查位置沿用宿主流程。
 - 验证：四份补丁应用及 Java 语法检查通过。Android 11 以页面替身验证视图创建后恢复、换号丢弃旧结果、缺缓存提示及在线走原入口。存储验证重启读回、异常列表保旧、退出后晚到的学期响应无法重写。临时日志见 `patch/out/timetable-source-check/semester-cold-smoke.txt`。
 - 下一步：在可正常启动、保留校验的宿主上完成开屏断网与快捷入口联调。此次未构建完整喜鹊儿 APK。
+
+## 2026-11-29 15:00 +0800 · 恢复真实 APK 构建主线
+
+- 操作：按用户指出的断点重读 `b3328a7:HANDOFF.md`、`patch/README.md`、当前未提交工作树及 454 明文 DEX；确认不再以 jadx Java 树作为可交付路径。
+- 环境：工作区已有 Android 33 / build-tools 33.0.2，JDK 17 位于 Amazon Corretto 17，D8 使用 `dsh-vm/sdk/cmdline-tools/latest/lib/r8.jar`。该 Docker/Sandbox 环境下模拟器与 ADB 需要正常宿主权限。
+- 修复：构建脚本已从零生成扁平基线、强制调用 `patch_roster.py`、覆盖旧 `classes7.dex`，并把 manifest provider 匹配改为属性顺序无关；新增 `patch/make_flat_base.py` 和 manifest 回归测试。
+- 新增：App 内 `qx.OfflineTimetableActivity` 已实现并提交为 `a9fded7`，支持学期、周次、课程详情、缓存刷新和进入完整 App；JDK 17 与 D8 编译通过。
+- 基线：旧 `patch/out/qx-454-probe-roster.apk` 在 Android 11 arm64 模拟器重新安装成功，签名自检未触发，冷启动进入 `LoginActivity`。该包仍是 11 月 10 日旧产物，不能作为本轮交付。
+- 下一步：完成真实目标类 `smali` 插桩，执行 `patch/build_probe.sh` 新构建、验签、安装和冷启动/Shortcut 联调。
