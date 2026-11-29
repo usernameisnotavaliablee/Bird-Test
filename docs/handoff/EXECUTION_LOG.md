@@ -104,3 +104,11 @@
 - 模拟器：安装到 Android 11 Play Store `user/release-keys` 镜像，冷启动进入 `LoginActivity`；直接启动 `qx.OfflineTimetableActivity` 成功并截图到 `patch/evidence/qx-offline-fresh-user.png`。
 - 修复：首次安装测试发现 `da.b.o` 缓存短路造成 `VerifyError`；补上分支合流所需的类型值后重新构建、安装，登录页与 Shortcut 入口均不再崩溃。
 - 未完成：使用测试账号登录时服务端返回“无法连接教务系统”，因此尚未完成真实课表查询、预取和飞行模式冷启动验收。未把本地渲染结果当作真实账号数据。
+
+## 2026-11-29 15:41 +0800 · 纠正为仅原生首页/周课表
+
+- 触发：用户明确否定独立课表页面，要求只在喜鹊儿内部缓存并显示。
+- 操作：移除 `qx.OfflineTimetableActivity`、`patch_resources.py`、`shortcuts.xml` 及 Manifest Shortcut/Activity 注入；构建链只保留原生 `Home_F` / `WeekCourseFragment` 响应回调、ACache 秒回、缓存登录和后台预取。
+- 新产物：`patch/out/qx-454-probe-roster.apk`，74,212,501 字节，SHA-256 `2569e4f56d10a3e17622a0fc98c0f166d6267482fba6fcea89f724b33ab469e4`；v1/v2/v3 验签通过。
+- 实装：Android 11 Play Store `user/release-keys` 镜像安装成功，冷启动进入原生 `LoginActivity`；尝试启动已删除的 `qx.OfflineTimetableActivity` 返回 Activity 不存在。
+- 结论：最终 APK 不再包含独立课表界面或独立 App；缓存数据只供喜鹊儿原生页面使用。

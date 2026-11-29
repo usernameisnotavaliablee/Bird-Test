@@ -3,10 +3,9 @@
 #   从 官方最新版.apk + analysis/latest/unpacked/plain/classes{,2,3,4,5}.dex 从零构建（或复用 QX_TREE）
 #   + 掏觅Ta门禁（patch_gates.py）
 #   + Ta的课表课程详情复用同学列表（patch_roster.py）
-#   + 离线缓存与零等待冷启（patch_smali.py，必需）
+#   + 原生首页/周课表缓存与零等待冷启（patch_smali.py，必需）
 #   + 首页「觅Ta」入口按钮（patch_layout.py）
-#   + App Shortcut（patch_resources.py + patch_manifest.py）
-#   + qx/* 注入层（ProbeActivity / ProbeHook / OfflineTimetableActivity / TimetableHooks / OwnTimetableStore）
+#   + qx/* 注入层（ProbeActivity / ProbeHook / TimetableHooks / OwnTimetableStore）
 # 产物：patch/out/qx-454-probe-roster.apk（同步输出至 patch/out/qx-454-probe.apk）
 set -euo pipefail
 
@@ -73,11 +72,9 @@ for required in \
   "$WS/patch/patch_gates.py" \
   "$WS/patch/patch_roster.py" \
   "$WS/patch/patch_layout.py" \
-  "$WS/patch/patch_resources.py" \
   "$WS/patch/patch_manifest.py" \
   "$WS/patch/patch_smali.py" \
-  "$WS/patch/src/qx/TimetableHooks.java" \
-  "$WS/patch/src/qx/OfflineTimetableActivity.java"; do
+  "$WS/patch/src/qx/TimetableHooks.java"; do
   [ -f "$required" ] || { echo "!! 缺少构建必需文件: $required"; exit 1; }
 done
 echo "== env: JAVA_HOME=$JAVA_HOME"
@@ -114,14 +111,12 @@ python3 "$WS/patch/patch_gates.py" "$TREE" | tail -3
 python3 "$WS/patch/patch_roster.py" "$TREE"
 python3 "$WS/patch/patch_smali.py" "$TREE"
 python3 "$WS/patch/patch_roster.py" --check "$TREE"
-python3 "$WS/patch/patch_resources.py" "$TREE/res"
 
-echo "== 2/8 manifest：Application + provider + ProbeActivity + OfflineTimetableActivity + shortcuts"
+echo "== 2/8 manifest：Application + provider + ProbeActivity"
 python3 "$WS/patch/patch_manifest.py" "$TREE/AndroidManifest.xml" qx.Boot \
-  --flatten --probe --offline-timetable
+  --flatten --probe
 python3 "$WS/patch/patch_manifest.py" "$TREE/AndroidManifest.xml" qx.Boot \
-  --flatten --probe --offline-timetable --check
-python3 "$WS/patch/patch_resources.py" --check "$TREE/res"
+  --flatten --probe --check
 
 echo "== 3/8 清壳层 lib/资源"
 rm -f "$TREE"/lib/*/libzprotect.so "$TREE"/assets/origin.apk "$TREE"/assets/libso.zip 2>/dev/null || true

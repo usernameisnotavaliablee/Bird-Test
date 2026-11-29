@@ -34,7 +34,6 @@ class ManifestPatchTest(unittest.TestCase):
             "qx.Boot",
             "--flatten",
             "--probe",
-            "--offline-timetable",
         ]
         self.assertEqual(patch_manifest.main(args), 0)
 
@@ -45,7 +44,6 @@ class ManifestPatchTest(unittest.TestCase):
             "qx.Boot",
             "--flatten",
             "--probe",
-            "--offline-timetable",
             "--check",
         ]
         self.assertEqual(patch_manifest.main(args), 0)
@@ -65,8 +63,6 @@ class ManifestPatchTest(unittest.TestCase):
             self.assertEqual(text.count('android:name="qx.Boot"'), 1)
             self.assertEqual(text.count('android:name="qx.BootDump"'), 0)
             self.assertEqual(text.count('android:name="qx.ProbeActivity"'), 1)
-            self.assertEqual(text.count('android:name="qx.OfflineTimetableActivity"'), 1)
-            self.assertEqual(text.count('android:name="android.app.shortcuts"'), 1)
             self.assertNotIn("com.nesun.stub.ZAP", text)
             self.assertIn('android:name="qc.other.ExistingActivity"', text)
 

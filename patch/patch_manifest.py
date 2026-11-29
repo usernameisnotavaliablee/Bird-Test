@@ -2,12 +2,10 @@
 """幂等修补 AndroidManifest.xml（属性顺序无关、自动去重）：
   - 始终保证 qx.<Provider>（authorities=com.kingosoft.activity_kb_common.qxdump）唯一存在；
   - --flatten：将壳入口 com.nesun.stub.ZAP 改为 com.kingosoft.activity_kb_common.BaseApplication；
-  - --probe：保证 qx.ProbeActivity 唯一声明（exported=false）；
-  - --offline-timetable：保证 qx.OfflineTimetableActivity 唯一声明（exported=true, singleTop）
-    并在启动页 LogoImageActivity 内唯一注入 android.app.shortcuts -> @xml/shortcuts。
+  - --probe：保证 qx.ProbeActivity 唯一声明（exported=false）。
 
 用法:
-    patch_manifest.py <AndroidManifest.xml> [provider_cls] [--flatten] [--probe] [--offline-timetable] [--check]
+    patch_manifest.py <AndroidManifest.xml> [provider_cls] [--flatten] [--probe] [--check]
 """
 import re
 import sys
@@ -15,7 +13,6 @@ import sys
 AUTHORITY = "com.kingosoft.activity_kb_common.qxdump"
 ZAP_CLS = "com.nesun.stub.ZAP"
 BASE_APP = "com.kingosoft.activity_kb_common.BaseApplication"
-LOGO_CLS = "com.kingosoft.activity_kb_common.LogoImageActivity"
 
 PROVIDER_TMPL = (
     '        <provider android:name="{cls}" '
@@ -26,15 +23,6 @@ PROBE_ACT = (
     '        <activity android:name="qx.ProbeActivity" '
     'android:exported="false" android:excludeFromRecents="true" '
     'android:theme="@android:style/Theme.DeviceDefault.Dialog" />\n'
-)
-OFFLINE_ACT = (
-    '        <activity android:name="qx.OfflineTimetableActivity" '
-    'android:exported="true" android:launchMode="singleTop" '
-    'android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />\n'
-)
-SHORTCUT_META = (
-    '            <meta-data android:name="android.app.shortcuts" '
-    'android:resource="@xml/shortcuts" />\n'
 )
 
 PROVIDER_PAT = re.compile(
@@ -83,25 +71,6 @@ def insert_before_app_end(text, snippet):
     return text[:m.start()] + snippet + text[m.start():]
 
 
-def ensure_logo_shortcut_meta(text):
-    logo_pat = re.compile(
-        r'(<activity\b[^>]*android:name="' + re.escape(LOGO_CLS) + r'"[^>]*>)(.*?)(</activity>)',
-        re.S,
-    )
-    m = logo_pat.search(text)
-    if not m:
-        raise SystemExit(f"manifest: {LOGO_CLS} block not found")
-    body = re.sub(
-        r'[ \t]*<meta-data\b[^>]*android:name="android\.app\.shortcuts"[^>]*(?:/>|>.*?</meta-data>)[ \t]*(?:\r?\n)?',
-        "",
-        m.group(2),
-        flags=re.S,
-    )
-    body = body.rstrip(" \t\r\n") + "\n"
-    body += SHORTCUT_META + "        "
-    return text[:m.start()] + m.group(1) + body + m.group(3) + text[m.end():]
-
-
 def main(argv):
     flags = {a for a in argv[1:] if a.startswith("--")}
     pos = [a for a in argv[1:] if not a.startswith("--")]
@@ -112,7 +81,6 @@ def main(argv):
     provider_cls = pos[1] if len(pos) > 1 else "qx.Boot"
     flatten = "--flatten" in flags
     probe = "--probe" in flags
-    offline = "--offline-timetable" in flags
     check = "--check" in flags
 
     with open(path, encoding="utf-8") as f:
@@ -130,15 +98,6 @@ def main(argv):
         if probe:
             _, cnt = strip_activity(s, "qx.ProbeActivity")
             ok = ok and cnt == 1
-        if offline:
-            _, cnt = strip_activity(s, "qx.OfflineTimetableActivity")
-            m = re.search(
-                r'<activity\b[^>]*android:name="' + re.escape(LOGO_CLS) + r'"[^>]*>(.*?)</activity>',
-                s,
-                re.S,
-            )
-            meta_cnt = len(re.findall(r'android:name="android\.app\.shortcuts"', m.group(1))) if m else 0
-            ok = ok and cnt == 1 and meta_cnt == 1
         print(("OK" if ok else "INVALID") + ": " + path)
         return 0 if ok else 1
 
@@ -154,12 +113,6 @@ def main(argv):
         s, _ = strip_activity(s, "qx.ProbeActivity")
         s = insert_before_app_end(s, PROBE_ACT)
         print("manifest: activity -> qx.ProbeActivity")
-
-    if offline:
-        s, _ = strip_activity(s, "qx.OfflineTimetableActivity")
-        s = insert_before_app_end(s, OFFLINE_ACT)
-        s = ensure_logo_shortcut_meta(s)
-        print("manifest: activity -> qx.OfflineTimetableActivity + @xml/shortcuts")
 
     with open(path, "w", encoding="utf-8") as f:
         f.write(s)

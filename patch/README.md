@@ -1,6 +1,8 @@
-# patch/ — 最新版 2.6.454 觅Ta 注入
+# patch/ — 最新版 2.6.454 原生课表缓存与觅Ta注入
 
-在官方加固包 2.6.454 上做两件事：**首页右上角加「觅Ta」入口按钮**（正式形态），以及**进程内脱壳拿明文 dex**（开发形态，为掏门禁做准备）。
+从官方加固包 2.6.454 和已解出的明文 DEX 重建可安装 APK，并在原版
+`Home_F` / `WeekCourseFragment` 页面接入本人课表缓存、后台刷新、学期预取和
+缓存登录。首页右上角「觅Ta」入口与探测页保留；不新增独立课表 Activity。
 
 ## 构建
 
@@ -8,7 +10,7 @@
 QX_SDK=/tmp/qx_build/sdk2 bash patch/build.sh button      # -> patch/out/qx-454-button.apk
 QX_SDK=/tmp/qx_build/sdk2 bash patch/build.sh dump        # -> patch/out/qx-454-dump.apk
 QX_SDK=/tmp/qx_build/sdk2 bash patch/build_flat.sh        # -> patch/out/qx-454-mita.apk（去壳扁平化+掏门禁+首页按钮）
-QX_SDK=/tmp/qx_build/sdk2 bash patch/build_probe.sh       # -> patch/out/qx-454-probe.apk（上面全部 + 「榨干Ta」探测）
+QX_CLEAN=1 bash patch/build_probe.sh                     # -> patch/out/qx-454-probe-roster.apk（原生课表缓存 + 全部探测功能）
 ```
 
 ## 「榨干Ta」探测（build_probe.sh）
@@ -22,6 +24,8 @@ QX_SDK=/tmp/qx_build/sdk2 bash patch/build_probe.sh       # -> patch/out/qx-454-
   走 App 自身的请求栈 ⇒ 参数加密/响应 AES 解密与官方页面完全一致。
 - `stubs/` — javac 读不了 dex，用同描述符的桩类编译 `qx/*`（桩不进 dex，运行时链接真实类）。
   ⚠️ 桩里的字段/方法名必须与 **smali** 一致：`t9.j0` 的静态实例在 dex 里叫 `a`（jadx 显示为 `f47325a`）。
+- `TimetableHooks` — 包装 `da.b` 回调，在原生 `Home_F` / `WeekCourseFragment` 收到正常响应后落盘；
+  缓存登录、版本检查短路和 ACache 秒回均通过真实 smali 小钩子调用。
 - 自测：`adb root && bash patch/device.sh probe`（模拟器无账号时 4 条请求会以网络错误收尾，属正常）。
 
 依赖：
@@ -41,7 +45,7 @@ QX_SDK=/tmp/qx_build/sdk2 bash patch/build_probe.sh       # -> patch/out/qx-454-
 - `src/qx/MitaEntry.java` — 首页标题栏按钮（`res/layout/home_page_grid.xml` 里直接 new 出来）
 - `src/qx/Boot.java` — 开发用 ContentProvider，启动 25s 后触发脱壳
 - `src/qx/Dumper.java` — 搬 `.zprotect/**` + 扫 `/proc/self/mem` 里的明文 dex → `/sdcard/Android/data/<pkg>/files/qxdump/`
-- `patch_layout.py` / `patch_manifest.py` — 幂等改 apktool 解包树
+- `patch_layout.py` / `patch_manifest.py` / `patch_smali.py` — 幂等修改原生布局、manifest 和真实 smali
 - `build.sh` — 全流程；`qx.keystore`（storepass/keypass `qx123456`）为一次性自签测试密钥，入库以保证后续版本可增量覆盖安装
 
 ## 注意
