@@ -120,3 +120,13 @@
 - 修复：在 `da.b.n` 入口依次同步处理缓存版本、本人原生课表/学期缓存、缓存登录；命中直接回调原生页面并返回，不再创建转圈/倒计时。后台刷新改为 800ms 后静默进入原网络链；静默请求不再读取旧 ACache。
 - 登录保护：`LogoImageActivity$a/$b/$l/$p` 与 `Main$s/$t/$u` 的启动失败回调在有本地会话时转回原生 `Main`，不再清空缓存登录。
 - 新产物：`patch/out/qx-454-probe-roster.apk`，SHA-256 `c3d34ab99375e592c8175cb3a02fddb9980bcbe1ef99eb5a9f7d76f08f2ee2e1`；v1/v2/v3 验签通过，Android 11 user 镜像安装并冷启动无崩溃。
+
+## 2026-11-29 16:46 +0800 · 定位并修复原生 Main 闪退
+
+- 触发：用户实测登录态冷启动闪退。未连接用户手机，因此在 Android 11 Play Store `user/release-keys` 模拟器写入仅用于诊断的合成登录缓存复现。
+- 真实现场：`java.lang.VerifyError`，`da.b.n(Context,String,da.b$e)` 的寄存器 `v1` 被验证为 `Map`，但 `tryCachedTimetable` 第二个参数要求 `Context`。栈顶由 `Home_F.p1 -> Home_F.initView -> Home_F.onCreateView` 触发，进程被 Android 杀死。
+- 修复与文件：重排 `patch/patch_smali.py` 中 `v0..v5` 调用布局；`TimetableHooks` 缓存回调改为下一轮主线程投递并捕获异常；`SessionBackup` 在原生清空 `AllTopic`/`personMessage` 后恢复应用私有会话；补齐启动成功/失败回调守卫；空 `ModuleVerInfo` 补为 `[]`。
+- 构建：`QX_CLEAN=1` 从 `最新版.apk` 与 `analysis/latest/unpacked/plain/classes{,2,3,4,5}.dex` 解包、打补丁、编译 `classes7.dex`、重打包、对齐与签名。
+- 产物：清理诊断网络钩子后最终为 `patch/out/qx-454-probe-roster.apk`，74,216,597 字节，SHA-256 `1d7bb2be9478a12c4485e420a75d77e979a3caf5d78bf69c2e47b7faf13fbc8e`；v1/v2/v3 验签通过。
+- 运行证据：合成登录态可进入原生 `Main`，最终日志无 `FATAL EXCEPTION` 和 `VerifyError`；清空模拟器测试数据后全新冷启动 639 ms 显示 `LogoImageActivity` 并进入原生 `LoginActivity`，无闪退。截图 `patch/evidence/qx-final-login-20261129.png`。
+- 限制：合成账号不是服务器有效会话，不能冒充真实课表、3 秒预取或飞行模式完整验收。仍需用户保留数据覆盖安装后，以有效登录态测试；安装后续包必须使用 `adb install -r`，不得先卸载。

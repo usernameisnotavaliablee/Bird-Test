@@ -1,17 +1,20 @@
 # 当前状态
 
-更新于 2026-11-29 产出真实可安装魔改 APK 后。操作过程见 [执行日志](EXECUTION_LOG.md)。
+更新于 2026-11-29 修复真实 APK 登录态冷启动 `VerifyError` 后。操作过程见 [执行日志](EXECUTION_LOG.md)。
 
 ## 可直接安装的魔改 APK
 
-- 产物：`patch/out/qx-454-probe-roster.apk`，74,212,501 字节，2026-11-29 15:39 +0800。
-- SHA-256：`c3d34ab99375e592c8175cb3a02fddb9980bcbe1ef99eb5a9f7d76f08f2ee2e1`。
+- 产物：`patch/out/qx-454-probe-roster.apk`，74,216,597 字节，2026-11-29 16:51 +0800。
+- SHA-256：`1d7bb2be9478a12c4485e420a75d77e979a3caf5d78bf69c2e47b7faf13fbc8e`。
 - 构建：官方 2.6.454 去壳扁平化 + 明文 DEX + 签名绕过 + 觅Ta门禁/名单补丁 + 原生首页/周课表缓存钩子。
 - 验签：`apksigner verify --verbose` 通过 v1/v2/v3；Android 11 Play Store `user/release-keys` 镜像安装成功，冷启动进入 `LoginActivity`。
 - 入口：只使用喜鹊儿原生的首页与周课表页面；不提供独立课表 Activity，不提供独立快捷页。
 - 明确核对：包内不存在 `qx.OfflineTimetableActivity`，Manifest 不存在 `android.app.shortcuts`；独立入口启动会返回 “Activity class … does not exist”。
-- 已修：`da.b.o` 的 smali 缓存短路分支曾触发 `VerifyError`，现已在真实 APK 中修复并重新安装验证。
-- 冷启动链路：`da.b.n` 入口现在先检查缓存版本请求、本人原生课表/学期缓存和缓存登录；命中时同步调用原回调并立即返回，不再创建旧 ACache 倒计时或网络等待。版本/登录失败回调在有本地会话时回到原生 `Main`，不清理登录态。
+- 已修闪退根因：`da.b.n` 新增钩子的寄存器顺序错误，把 `Map` 传给 `Context` 参数，真机级日志为 `java.lang.VerifyError: register v1 has type Map but expected Context`，进入原生 `Main` 时即被 Android 杀进程。现已按 `v0=da.b`、`v1=Context`、`v2=Map`、`v3=callback`、`v4=tag`、`v5=mode` 重排并从官方 APK 与明文 DEX 从零重建。
+- 已修登录态清理：补住 `LogoImageActivity$a/$b/$p/$l` 与 `Main$s/$t/$u` 的成功及失败回调；`q7.a.P0("")` 在非显式退出时拒绝覆盖已有登录 JSON；新增应用私有会话备份，原生清空 `AllTopic`/`personMessage` 后可在隔离的 `LoginActivity` 构造阶段恢复并转回原生 `Main`。
+- 已修离线首页空指针：缓存登录存在但 `android.API_MODULEVERINFO_KEY` 为空时补为 `[]`，避免 `ModuleVerQx` 反序列化得到 `null` 后 `list.toString()` 空指针。
+- 回调重入：缓存登录/课表回调全部改为下一轮主线程投递并捕获异常，不再在 `da.b.n` 调用栈内同步重入原生页面。
+- 冷启动链路：`da.b.n` 入口先检查缓存版本、本人原生课表/学期缓存和缓存登录；命中后跳过旧 ACache 倒计时。最终 APK 在 Android 11 Play Store `user/release-keys` 模拟器全新数据冷启动进入原生登录页，日志无 `FATAL EXCEPTION`/`VerifyError`；使用合成登录态可进入原生 `Main`，但合成账号缺少真实服务端字段，原生 Main 随后拒绝该伪造会话并结束恢复循环，不作为有效账号验收。
 - 未完成：使用有效账号登录后，首次课表查询、3 秒预取和飞行模式强杀重进 `Main` 的原生页面完整数据链路。当前测试账号登录返回“无法连接教务系统”，不能将本地渲染结果冒充真实账号验收。
 
 ## 主线：喜鹊儿 App 内本人课表缓存

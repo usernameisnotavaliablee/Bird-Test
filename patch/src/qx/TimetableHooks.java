@@ -68,6 +68,8 @@ public final class TimetableHooks {
 
     private static long lastSilentLoginAt;
     private static boolean silentLoginInFlight;
+    private static long loginRecoveryStartedAt;
+    private static int loginRecoveryCount;
     private static volatile boolean explicitLogoutPending;
 
     private TimetableHooks() {
@@ -80,8 +82,20 @@ public final class TimetableHooks {
         if (ctx == null) return;
         try {
             ensureHydrated(ctx);
+            SessionBackup.capture(ctx);
         } catch (Throwable t) {
             Log.w(TAG, "onBaseApplicationReady failed", t);
+        }
+    }
+
+    /** 供兜底组件取得应用 Context，不暴露账号内容。 */
+    public static Context applicationContext() {
+        Context ctx = BaseApplication.u;
+        if (ctx != null) return ctx;
+        try {
+            return BaseApplication.s();
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 
@@ -92,6 +106,11 @@ public final class TimetableHooks {
         if (!"1".equals(topic)) return;
         String loginJson = new q7.a(ctx).E();
         if (isBlank(loginJson)) return;
+        q7.a prefs = new q7.a(ctx);
+        if (isBlank(prefs.K())) {
+            // ModuleVerQx 对空字符串反序列化会得到 null，随后直接 list.toString()。
+            prefs.V0("[]");
+        }
         if (j0.a == null || isBlank(j0.a.userid)) {
             j0.g(ctx);
         }
@@ -104,15 +123,40 @@ public final class TimetableHooks {
     /** Lqx/TimetableHooks;->hasCachedSession(Landroid/content/Context;)Z */
     public static boolean hasCachedSession(Context ctx) {
         if (ctx == null) return false;
-        ensureHydrated(ctx);
-        String topic = ctx.getSharedPreferences("AllTopic", 0).getString("topic", "null");
-        if (!"1".equals(topic)) return false;
-        q7.a prefs = new q7.a(ctx);
-        String loginJson = prefs.E();
-        if (isBlank(loginJson) || !loginJson.trim().startsWith("{")) return false;
-        PersonMessage person = j0.a;
-        if (person == null || isBlank(person.userid)) return false;
-        return !isBlank(person.pwdStr) || !isBlank(prefs.d()) || !isBlank(prefs.e0());
+        try {
+            ensureHydrated(ctx);
+            String topic = ctx.getSharedPreferences("AllTopic", 0).getString("topic", "null");
+            if (!"1".equals(topic)) return false;
+            q7.a prefs = new q7.a(ctx);
+            String loginJson = prefs.E();
+            if (isBlank(loginJson) || !loginJson.trim().startsWith("{")) return false;
+            PersonMessage person = j0.a;
+            if (person == null || isBlank(person.userid)) return false;
+            return !isBlank(person.pwdStr) || !isBlank(prefs.d()) || !isBlank(prefs.e0());
+        } catch (Throwable t) {
+            Log.w(TAG, "cached session check failed", t);
+            return false;
+        }
+    }
+
+    /** 只输出字段是否存在，不记录账号、密码或登录 JSON。 */
+    public static void logSessionState(Context ctx, String stage) {
+        try {
+            String topic = ctx == null ? null
+                    : ctx.getSharedPreferences("AllTopic", 0).getString("topic", "null");
+            q7.a prefs = ctx == null ? null : new q7.a(ctx);
+            PersonMessage person = j0.a;
+            Log.i(TAG, "session state stage=" + stage
+                    + " topic1=" + "1".equals(topic)
+                    + " loginJson=" + (prefs != null && !isBlank(prefs.E()))
+                    + " userid=" + (person != null && !isBlank(person.userid))
+                    + " pwd=" + (person != null && !isBlank(person.pwdStr))
+                    + " dsf=" + (prefs != null && !isBlank(prefs.d()))
+                    + " mm=" + (prefs != null && !isBlank(prefs.e0()))
+                    + " cached=" + hasCachedSession(ctx));
+        } catch (Throwable t) {
+            Log.w(TAG, "session state failed", t);
+        }
     }
 
     // ───────────────────────── 2. 开屏版本检查秒过 ─────────────────────────
@@ -121,13 +165,14 @@ public final class TimetableHooks {
     public static boolean interceptVersionCheck(final yb.f call, final xb.b cb) {
         if (call == null || cb == null) return false;
         String cls = cb.getClass().getName();
+        boolean cached = hasCachedSession(BaseApplication.u);
         boolean isLogo = "com.kingosoft.activity_kb_common.LogoImageActivity$l".equals(cls);
         boolean isMain = "com.kingosoft.activity_kb_common.ui.activity.frame.Main$s".equals(cls);
         if (!isLogo && !isMain) {
             return false;
         }
         Context ctx = BaseApplication.u;
-        if (!hasCachedSession(ctx)) {
+        if (!cached) {
             return false;
         }
         if (isMain && (j0.a == null || isBlank(j0.a.pwdStr))) {
@@ -244,6 +289,17 @@ public final class TimetableHooks {
     public static boolean tryCachedTimetable(final b req, Context ctx, Map params,
                                              final b.f callback, final String tag,
                                              final b.e mode) {
+        try {
+            return tryCachedTimetableUnsafe(req, ctx, params, callback, tag, mode);
+        } catch (Throwable t) {
+            Log.w(TAG, "cached timetable probe failed", t);
+            return false;
+        }
+    }
+
+    private static boolean tryCachedTimetableUnsafe(final b req, Context ctx, Map params,
+                                                    final b.f callback, final String tag,
+                                                    final b.e mode) {
         if (req == null || ctx == null || params == null) return false;
         Map<String, String> input = OWN_INPUTS.get(req);
         PersonMessage person = j0.a;
@@ -302,7 +358,18 @@ public final class TimetableHooks {
      * 版本检查请求在缓存会话存在时直接返回非升级响应，避免 30 秒开屏等待。
      */
     public static boolean tryCachedVersion(final b req, Context ctx, final b.f callback) {
-        if (req == null || ctx == null || callback == null || !hasCachedSession(ctx)) return false;
+        try {
+            return tryCachedVersionUnsafe(req, ctx, callback);
+        } catch (Throwable t) {
+            Log.w(TAG, "cached version probe failed", t);
+            return false;
+        }
+    }
+
+    private static boolean tryCachedVersionUnsafe(final b req, Context ctx, final b.f callback) {
+        if (req == null || ctx == null || callback == null) return false;
+        boolean cached = hasCachedSession(ctx);
+        if (!cached) return false;
         String url;
         try {
             url = req.u();
@@ -320,16 +387,16 @@ public final class TimetableHooks {
 
     private static void deliver(final b.f callback, final String body) {
         if (callback == null) return;
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            callback.callback(body);
-        } else {
-            MAIN.post(new Runnable() {
-                @Override
-                public void run() {
+        MAIN.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
                     callback.callback(body);
+                } catch (Throwable t) {
+                    Log.w(TAG, "cached callback failed", t);
                 }
-            });
-        }
+            }
+        });
     }
 
     private static void scheduleBackgroundRefresh(final b req, final Context ctx,
@@ -493,6 +560,16 @@ public final class TimetableHooks {
     /** Lqx/TimetableHooks;->tryCachedLogin(Lda/b;Landroid/content/Context;Ljava/util/Map;Lda/b$f;)Z */
     @SuppressWarnings("unchecked")
     public static boolean tryCachedLogin(b req, Context ctx, Map params, final b.f cb) {
+        try {
+            return tryCachedLoginUnsafe(req, ctx, params, cb);
+        } catch (Throwable t) {
+            Log.w(TAG, "cached login probe failed", t);
+            return false;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static boolean tryCachedLoginUnsafe(b req, Context ctx, Map params, final b.f cb) {
         if (req == null || ctx == null || params == null || cb == null) return false;
         if (BYPASS_LOGIN_CACHE_REQUESTS.contains(req)) return false;
 
@@ -510,16 +587,16 @@ public final class TimetableHooks {
         ensureHydrated(ctx);
         triggerSilentLoginRefresh(ctx, params);
 
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            cb.callback(cached);
-        } else {
-            MAIN.post(new Runnable() {
-                @Override
-                public void run() {
+        MAIN.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
                     cb.callback(cached);
+                } catch (Throwable t) {
+                    Log.w(TAG, "cached login callback failed", t);
                 }
-            });
-        }
+            }
+        });
         return true;
     }
 
@@ -723,28 +800,106 @@ public final class TimetableHooks {
      * 开屏自动登录/版本请求失败时，有本地会话就回到原生 Main，不再清登录跳回登录页。
      */
     public static boolean handleStartupError(Context ctx) {
-        if (ctx == null || !hasCachedSession(ctx)) return false;
+        if (ctx == null) return false;
+        boolean cached = hasCachedSession(ctx);
+        Log.i(TAG, "startup error class=" + ctx.getClass().getName() + " cached=" + cached);
+        if (!cached) return false;
         if (MAIN_CLASS.equals(ctx.getClass().getName())) {
             Log.i(TAG, "startup failure ignored on native Main");
             return true;
         }
-        try {
-            android.content.Intent intent = new android.content.Intent();
-            intent.setClassName(ctx.getPackageName(), MAIN_CLASS);
-            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            if (!(ctx instanceof Activity)) {
-                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        startCachedMainAsync(ctx);
+        return true;
+    }
+
+    /**
+     * 在启动版本回调构造时提前进入原生 Main。回调本身会继续返回，随后被
+     * handleStartupError 截断；所有启动跳转都排到下一轮主线程，避免在
+     * Android/OkHttp 回调栈中重建 Activity 造成崩溃。
+     */
+    public static void kickCachedStartup(Context ctx) {
+        if (ctx == null || !hasCachedSession(ctx) || isMainActive()) return;
+        Log.i(TAG, "cached startup -> native Main");
+        startCachedMainAsync(ctx);
+    }
+
+    /**
+     * 原生启动失败可能在 LoginActivity 构造前直接清三个 SharedPreferences。
+     * 构造阶段从私有备份恢复，并把跳转排到 Activity 完成 attach/onCreate 之后。
+     */
+    public static boolean recoverLoginToMain(Context ctx) {
+        if (ctx == null) return false;
+        Context app = applicationContext();
+        if (app == null) return false;
+        boolean restored = SessionBackup.restoreIfNeeded(app);
+        if (!restored && !hasCachedSession(app)) return false;
+        synchronized (TimetableHooks.class) {
+            long now = SystemClock.elapsedRealtime();
+            if (loginRecoveryStartedAt == 0 || now - loginRecoveryStartedAt > 4000L) {
+                loginRecoveryStartedAt = now;
+                loginRecoveryCount = 0;
             }
-            ctx.startActivity(intent);
-            if (ctx instanceof Activity) {
-                ((Activity) ctx).finish();
+            if (loginRecoveryCount >= 2) {
+                Log.w(TAG, "login recovery loop stopped");
+                return false;
             }
-            Log.i(TAG, "startup failure -> cached native Main");
-            return true;
-        } catch (Throwable t) {
-            Log.w(TAG, "startup recovery failed", t);
+            loginRecoveryCount++;
+        }
+        Log.i(TAG, "login activity suppressed by cached session");
+        startCachedMainAsync(ctx);
+        return true;
+    }
+
+    private static void startCachedMainAsync(final Context ctx) {
+        MAIN.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (isMainActive()) {
+                        if (ctx instanceof Activity && !((Activity) ctx).isFinishing()) {
+                            ((Activity) ctx).finish();
+                        }
+                        return;
+                    }
+                    android.content.Intent intent = new android.content.Intent();
+                    intent.setClassName(ctx.getPackageName(), MAIN_CLASS);
+                    intent.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    if (!(ctx instanceof Activity)) {
+                        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                    }
+                    ctx.startActivity(intent);
+                    if (ctx instanceof Activity && !((Activity) ctx).isFinishing()) {
+                        ((Activity) ctx).finish();
+                    }
+                    Log.i(TAG, "startup recovery -> cached native Main");
+                } catch (Throwable t) {
+                    Log.w(TAG, "startup recovery failed", t);
+                }
+            }
+        });
+    }
+
+    /**
+     * 失败/过期响应可能在任意版本检查成功分支清空登录。只要本地仍有完整
+     * 登录 JSON，就只允许显式退出或有效的新登录响应覆盖它。
+     */
+    public static boolean shouldBlockLoginCacheWrite(String value) {
+        if (!isBlank(value)) {
+            SessionBackup.noteLoginWrite(value);
             return false;
+        }
+        if (explicitLogoutPending) return false;
+        try {
+            Context ctx = BaseApplication.u;
+            if (ctx == null) return true;
+            String cached = new q7.a(ctx).E();
+            boolean block = !isBlank(cached) && cached.trim().startsWith("{");
+            if (block) Log.i(TAG, "blocked login cache wipe");
+            return block;
+        } catch (Throwable t) {
+            Log.w(TAG, "login cache write guard failed", t);
+            return true;
         }
     }
 
@@ -788,6 +943,7 @@ public final class TimetableHooks {
         explicitLogoutPending = true;
         if (ctx != null) {
             OwnTimetableStore.clearOnLogout(ctx);
+            SessionBackup.markExplicitLogout(ctx);
         }
     }
 

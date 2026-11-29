@@ -1,0 +1,23 @@
+Device: Android 11, Google Play image, user/release-keys, arm64-v8a
+Package: com.kingosoft.activity_kb_common 2.6.454
+
+Before fix:
+E AndroidRuntime: FATAL EXCEPTION: main
+E AndroidRuntime: java.lang.VerifyError: Verifier rejected class da.b:
+  java.lang.String da.b.n(android.content.Context, java.lang.String, da.b$e)
+  failed to verify: [0x14] register v1 has type Reference: java.util.Map
+  but expected Reference: android.content.Context
+  at Home_F.p1(Home_F.java:10)
+  at Home_F.initView(Home_F.java:67)
+  at Home_F.onCreateView(Home_F.java:19)
+
+After fix, synthetic session path:
+I ActivityTaskManager: START ... com.kingosoft.activity_kb_common/.ui.activity.frame.Main
+I qx: startup recovery -> cached native Main
+No FATAL EXCEPTION and no VerifyError in the captured run.
+
+After fix, fresh-data cold start:
+I qx: session state stage=boot ... cached=false
+I ActivityTaskManager: Displayed com.kingosoft.activity_kb_common/.LogoImageActivity: +639ms
+I ActivityTaskManager: START ... com.kingosoft.activity_kb_common/.LoginActivity
+No FATAL EXCEPTION and no VerifyError.

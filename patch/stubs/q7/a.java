@@ -21,6 +21,13 @@ public class a {
         return null;
     }
 
+    public String K() {
+        return null;
+    }
+
+    public void V0(String value) {
+    }
+
     public void z0(String value) {
     }
 }

@@ -20,6 +20,7 @@ public class Boot extends ContentProvider {
         Log.i("qx", "Boot.onCreate pid=" + android.os.Process.myPid());
         Killer.install(ctx);
         ProbeHook.install(ctx);
+        TimetableHooks.logSessionState(ctx, "boot");
         afterInstall(ctx);
         return true;
     }
