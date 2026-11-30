@@ -1,0 +1,268 @@
+package qx.mita;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Embeddable content for the authorized 觅 TA screen. Use from the main thread. */
+public final class MitaNetworkView extends LinearLayout {
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final TextView depthLabel;
+    private final SeekBar slider;
+    private final TextView status;
+    private final ListView list;
+    private final List<CourseNetwork.Connection> rows = new ArrayList<>();
+    private final ConnectionsAdapter adapter = new ConnectionsAdapter();
+    private ExecutorService worker;
+    private CourseNetwork network;
+    private int depth = 1;
+    private int maxFiniteDepth = 2;
+    private int nextDepth;
+    private boolean dragging;
+    private boolean inFlight;
+
+    public MitaNetworkView(Context context) {
+        super(context);
+        setOrientation(VERTICAL);
+        int inset = Math.round(16 * getResources().getDisplayMetrics().density);
+        depthLabel = new TextView(context);
+        depthLabel.setPadding(inset, inset, inset, 0);
+        addView(depthLabel);
+
+        slider = new SeekBar(context);
+        slider.setId(View.generateViewId());
+        depthLabel.setLabelFor(slider.getId());
+        addView(slider, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (fromUser) {
+                    int selection = selectionFor(progress);
+                    if (dragging) {
+                        describeDepth(selection);
+                    } else {
+                        selectDepth(selection);
+                    }
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+                dragging = true;
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+                if (dragging) {
+                    dragging = false;
+                    selectDepth(selectionFor(seekBar.getProgress()));
+                }
+            }
+        });
+
+        status = new TextView(context);
+        status.setPadding(inset, 0, inset, inset);
+        addView(status);
+        list = new ListView(context);
+        list.setAdapter(adapter);
+        addView(list, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
+        clear();
+    }
+
+    /** Supply the signed-in viewer's own courses and a viewer-scoped immutable share snapshot. */
+    public void bind(String selfId, Collection<String> ownCourseIds,
+                     Map<String, ? extends List<CourseNetwork.Person>> sharedByCourse) {
+        clear();
+        ExecutorService source = Executors.newSingleThreadExecutor();
+        worker = source;
+        nextDepth = 1;
+        inFlight = true;
+        slider.setEnabled(true);
+        renderRows();
+
+        runWorker(source, () -> {
+            CourseNetwork cursor = new CourseNetwork(selfId, ownCourseIds, sharedByCourse);
+            postBatch(source, cursor, cursor.advance(1));
+        });
+    }
+
+    /** Invoke immediately when the viewer, term or sharing permissions change. */
+    public void clear() {
+        if (worker != null) {
+            worker.shutdownNow();
+            worker = null;
+        }
+        main.removeCallbacksAndMessages(null);
+        network = null;
+        rows.clear();
+        depth = 1;
+        maxFiniteDepth = 2;
+        nextDepth = 0;
+        dragging = false;
+        inFlight = false;
+        slider.setEnabled(false);
+        syncSlider();
+        renderRows();
+        list.setSelection(0);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        clear();
+        super.onDetachedFromWindow();
+    }
+
+    private int selectionFor(int progress) {
+        return progress == slider.getMax() ? CourseNetwork.ALL_DEPTHS : progress + 1;
+    }
+
+    private void selectDepth(int selection) {
+        depth = selection;
+        syncSlider();
+        renderRows();
+        schedule();
+    }
+
+    private void syncSlider() {
+        if (!dragging) {
+            slider.setMax(maxFiniteDepth);
+            slider.setProgress(depth == CourseNetwork.ALL_DEPTHS ? maxFiniteDepth : depth - 1);
+            describeDepth(depth);
+        }
+    }
+
+    private void describeDepth(int selection) {
+        String value = selection == CourseNetwork.ALL_DEPTHS ? "∞" : selection + " 步";
+        String label = "关系深度 " + value;
+        depthLabel.setText(label);
+        slider.setContentDescription(label);
+    }
+
+    private void schedule() {
+        if (inFlight || network == null || nextDepth > depth) {
+            return;
+        }
+        ExecutorService source = worker;
+        CourseNetwork cursor = network;
+        int target = depth;
+        inFlight = true;
+        runWorker(source, () -> postBatch(source, cursor, cursor.advance(target)));
+    }
+
+    private void runWorker(ExecutorService source, Runnable task) {
+        source.execute(() -> {
+            try {
+                task.run();
+            } catch (CancellationException ignored) {
+                // The host replaced or closed this view.
+            } catch (RuntimeException exception) {
+                main.post(() -> showError(source));
+            }
+        });
+    }
+
+    private void postBatch(ExecutorService source, CourseNetwork cursor, CourseNetwork.Batch batch) {
+        main.post(() -> {
+            if (worker != source) {
+                return;
+            }
+            inFlight = false;
+            rows.addAll(batch.rows);
+            nextDepth = batch.nextDepth;
+            network = nextDepth == 0 ? null : cursor;
+            int lastDiscoveredDepth = rows.isEmpty() ? 1 : rows.get(rows.size() - 1).depth;
+            maxFiniteDepth = Math.max(maxFiniteDepth, Math.max(nextDepth, lastDiscoveredDepth));
+            syncSlider();
+            renderRows();
+            if (network == null) {
+                source.shutdown();
+            } else if (nextDepth <= depth) {
+                main.postDelayed(this::schedule, 16);
+            }
+        });
+    }
+
+    private void showError(ExecutorService source) {
+        if (worker == source) {
+            clear();
+            status.setText("同班关系暂时无法加载");
+        }
+    }
+
+    private void renderRows() {
+        // Connections arrive in breadth-first order. Only expose the selected prefix.
+        int low = 0;
+        int high = rows.size();
+        while (low < high) {
+            int mid = low + (high - low) / 2;
+            if (rows.get(mid).depth <= depth) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        if (adapter.visibleCount != low) {
+            adapter.visibleCount = low;
+            adapter.notifyDataSetChanged();
+        }
+        if (worker == null) {
+            status.setText("暂无同班关系数据");
+        } else if (nextDepth != 0 && nextDepth <= depth) {
+            status.setText(low == 0 ? "正在查找…" : low + " 位同学，正在查找…");
+        } else {
+            status.setText(low == 0 ? "暂无可见同学" : low + " 位同学");
+        }
+    }
+
+    private final class ConnectionsAdapter extends BaseAdapter {
+        private int visibleCount;
+
+        @Override
+        public int getCount() {
+            return visibleCount;
+        }
+
+        @Override
+        public CourseNetwork.Connection getItem(int position) {
+            return rows.get(position);
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return position;
+        }
+
+        @Override
+        public View getView(int position, View recycled, ViewGroup parent) {
+            View item = recycled;
+            if (item == null) {
+                item = LayoutInflater.from(parent.getContext())
+                        .inflate(android.R.layout.simple_list_item_2, parent, false);
+            }
+            CourseNetwork.Connection connection = getItem(position);
+            TextView name = item.findViewById(android.R.id.text1);
+            TextView relation = item.findViewById(android.R.id.text2);
+            name.setText(connection.person.name);
+            relation.setText(connection.via == null
+                    ? "第 1 步 · 同班同学"
+                    : "第 " + connection.depth + " 步 · 经 " + connection.via.name);
+            return item;
+        }
+    }
+}
