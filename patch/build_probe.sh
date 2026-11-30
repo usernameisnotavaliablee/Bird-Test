@@ -74,7 +74,10 @@ for required in \
   "$WS/patch/patch_layout.py" \
   "$WS/patch/patch_manifest.py" \
   "$WS/patch/patch_smali.py" \
-  "$WS/patch/src/qx/TimetableHooks.java"; do
+  "$WS/patch/src/qx/TimetableHooks.java" \
+  "$WS/patch/src/qx/MitaNetworkActivity.java" \
+  "$WS/mita-network/src/qx/mita/CourseNetwork.java" \
+  "$WS/mita-network/src/qx/mita/MitaNetworkView.java"; do
   [ -f "$required" ] || { echo "!! 缺少构建必需文件: $required"; exit 1; }
 done
 echo "== env: JAVA_HOME=$JAVA_HOME"
@@ -132,10 +135,11 @@ echo "== 5/8 编译桩（javac 读不了 dex，仅编译期用）"
 STUB="$BUILD/stubs"; rm -rf "$STUB"; mkdir -p "$STUB"
 javac -nowarn --release 8 -classpath "$AJAR" -d "$STUB" $(find "$WS/patch/stubs" -name '*.java')
 
-echo "== 6/8 编译注入 dex（qx/*）"
+echo "== 6/8 编译注入 dex（qx/* + qx/mita/*）"
 SRC="$BUILD/classes"; rm -rf "$SRC" "$BUILD/dex"; mkdir -p "$SRC" "$BUILD/dex"
 javac -nowarn --release 8 -classpath "$AJAR:$STUB" -d "$SRC" \
-  $(find "$WS/patch/src/qx" -name '*.java' | grep -v -e '/BootDump.java' -e '/Dumper.java' -e '/Smoke.java')
+  $(find "$WS/patch/src/qx" -name '*.java' | grep -v -e '/BootDump.java' -e '/Dumper.java' -e '/Smoke.java') \
+  $(find "$WS/mita-network/src/qx/mita" -name '*.java')
 if [ -n "$R8" ] && [ -f "$R8" ]; then
   java -cp "$R8" com.android.tools.r8.D8 --min-api 21 --lib "$AJAR" --output "$BUILD/dex" \
     --classpath "$STUB" $(find "$SRC" -name '*.class') > "$BUILD/d8.log" 2>&1
@@ -147,6 +151,14 @@ mv "$BUILD/dex/classes.dex" "$BUILD/classes7.dex"
 "$BT/dexdump" -f "$BUILD/classes7.dex" > "$BUILD/classes7.header.txt"
 grep -a -q 'Lqx/TimetableHooks;' "$BUILD/classes7.dex" || {
   echo "!! classes7.dex 未包含 qx.TimetableHooks"
+  exit 1
+}
+grep -a -q 'Lqx/MitaNetworkActivity;' "$BUILD/classes7.dex" || {
+  echo "!! classes7.dex 未包含 qx.MitaNetworkActivity"
+  exit 1
+}
+grep -a -q 'Lqx/mita/MitaNetworkView;' "$BUILD/classes7.dex" || {
+  echo "!! classes7.dex 未包含 qx.mita.MitaNetworkView"
   exit 1
 }
 echo "   classes7.dex $(wc -c < "$BUILD/classes7.dex") bytes"

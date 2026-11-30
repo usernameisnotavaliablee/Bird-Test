@@ -6,6 +6,7 @@ import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -22,6 +23,14 @@ import java.util.concurrent.Executors;
 
 /** Embeddable content for the authorized 觅 TA screen. Use from the main thread. */
 public final class MitaNetworkView extends LinearLayout {
+    public interface OnPersonClickListener {
+        void onPersonClick(CourseNetwork.Connection connection);
+    }
+
+    public interface OnDepthSelectedListener {
+        void onDepthSelected(int depth);
+    }
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private final TextView depthLabel;
     private final SeekBar slider;
@@ -31,6 +40,8 @@ public final class MitaNetworkView extends LinearLayout {
     private final ConnectionsAdapter adapter = new ConnectionsAdapter();
     private ExecutorService worker;
     private CourseNetwork network;
+    private OnPersonClickListener personClickListener;
+    private OnDepthSelectedListener depthSelectedListener;
     private int depth = 1;
     private int maxFiniteDepth = 2;
     private int nextDepth;
@@ -81,24 +92,59 @@ public final class MitaNetworkView extends LinearLayout {
         addView(status);
         list = new ListView(context);
         list.setAdapter(adapter);
+        list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            @Override
+            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
+                if (personClickListener != null && position >= 0 && position < adapter.getCount()) {
+                    personClickListener.onPersonClick(adapter.getItem(position));
+                }
+            }
+        });
         addView(list, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
         clear();
+    }
+
+    public void setOnPersonClickListener(OnPersonClickListener listener) {
+        this.personClickListener = listener;
+    }
+
+    public void setOnDepthSelectedListener(OnDepthSelectedListener listener) {
+        this.depthSelectedListener = listener;
+    }
+
+    public int getSelectedDepth() {
+        return depth;
     }
 
     /** Supply the signed-in viewer's own courses and a viewer-scoped immutable share snapshot. */
     public void bind(String selfId, Collection<String> ownCourseIds,
                      Map<String, ? extends List<CourseNetwork.Person>> sharedByCourse) {
+        bind(selfId, ownCourseIds, sharedByCourse, 1);
+    }
+
+    /** Bind a snapshot while preserving or restoring a requested depth selection. */
+    public void bind(String selfId, Collection<String> ownCourseIds,
+                     Map<String, ? extends List<CourseNetwork.Person>> sharedByCourse,
+                     int initialDepth) {
         clear();
+        int targetDepth = initialDepth == CourseNetwork.ALL_DEPTHS
+                ? CourseNetwork.ALL_DEPTHS
+                : Math.max(1, initialDepth);
         ExecutorService source = Executors.newSingleThreadExecutor();
         worker = source;
+        depth = targetDepth;
+        if (targetDepth != CourseNetwork.ALL_DEPTHS) {
+            maxFiniteDepth = Math.max(maxFiniteDepth, targetDepth);
+        }
         nextDepth = 1;
         inFlight = true;
         slider.setEnabled(true);
+        syncSlider();
         renderRows();
 
         runWorker(source, () -> {
             CourseNetwork cursor = new CourseNetwork(selfId, ownCourseIds, sharedByCourse);
-            postBatch(source, cursor, cursor.advance(1));
+            postBatch(source, cursor, cursor.advance(targetDepth));
         });
     }
 
@@ -137,6 +183,9 @@ public final class MitaNetworkView extends LinearLayout {
         syncSlider();
         renderRows();
         schedule();
+        if (depthSelectedListener != null) {
+            depthSelectedListener.onDepthSelected(selection);
+        }
     }
 
     private void syncSlider() {

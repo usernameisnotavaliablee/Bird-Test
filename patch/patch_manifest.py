@@ -24,6 +24,11 @@ PROBE_ACT = (
     'android:exported="false" android:excludeFromRecents="true" '
     'android:theme="@android:style/Theme.DeviceDefault.Dialog" />\n'
 )
+MITA_NET_ACT = (
+    '        <activity android:name="qx.MitaNetworkActivity" '
+    'android:exported="false" '
+    'android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />\n'
+)
 
 PROVIDER_PAT = re.compile(
     r'[ \t]*<provider\b[^>]*?(?:/>|>.*?</provider>)[ \t]*(?:\r?\n)?',
@@ -97,7 +102,8 @@ def main(argv):
             ok = ok and (ZAP_CLS not in s) and (f'android:name="{BASE_APP}"' in s)
         if probe:
             _, cnt = strip_activity(s, "qx.ProbeActivity")
-            ok = ok and cnt == 1
+            _, net_cnt = strip_activity(s, "qx.MitaNetworkActivity")
+            ok = ok and cnt == 1 and net_cnt == 1
         print(("OK" if ok else "INVALID") + ": " + path)
         return 0 if ok else 1
 
@@ -112,7 +118,9 @@ def main(argv):
     if probe:
         s, _ = strip_activity(s, "qx.ProbeActivity")
         s = insert_before_app_end(s, PROBE_ACT)
-        print("manifest: activity -> qx.ProbeActivity")
+        s, _ = strip_activity(s, "qx.MitaNetworkActivity")
+        s = insert_before_app_end(s, MITA_NET_ACT)
+        print("manifest: activity -> qx.ProbeActivity, qx.MitaNetworkActivity")
 
     with open(path, "w", encoding="utf-8") as f:
         f.write(s)

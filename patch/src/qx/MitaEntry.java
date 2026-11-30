@@ -39,26 +39,23 @@ public class MitaEntry extends TextView {
         });
     }
 
-    /** 打开觅Ta服务；入口与首页「更多」菜单里的觅Ta项一致。 */
+    /** 打开觅Ta同班关系网（内含跳转原版搜索入口）。 */
     public static void open(Context ctx) {
-        Intent i = new Intent();
         try {
-            // 壳把内嵌 dex 直接注进宿主 ClassLoader（libzprotect: makeInMemoryDexElements），
-            // 两条路都通：先按类名解析，失败再走组件名交给框架解析。
-            i.setClass(ctx, Class.forName(MITA_HOME));
+            MitaNetworkActivity.open(ctx);
+            Log.i("qx", "mita entry: start MitaNetworkActivity");
         } catch (Throwable t) {
-            Log.w("qx", "Class.forName failed, fallback to component name", t);
+            Log.e("qx", "mita entry failed, fallback to MitaNew2Activity", t);
+            Intent i = new Intent();
             i.setClassName(ctx.getPackageName(), MITA_HOME);
-        }
-        if (!(ctx instanceof Activity)) {
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        }
-        try {
-            ctx.startActivity(i);
-            Log.i("qx", "mita entry: start " + MITA_HOME);
-        } catch (Throwable t) {
-            Log.e("qx", "mita entry failed", t);
-            Toast.makeText(ctx, "觅Ta 入口启动失败: " + t, Toast.LENGTH_LONG).show();
+            if (!(ctx instanceof Activity)) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            try {
+                ctx.startActivity(i);
+            } catch (Throwable inner) {
+                Toast.makeText(ctx, "觅Ta 入口启动失败: " + inner, Toast.LENGTH_LONG).show();
+            }
         }
     }
 }

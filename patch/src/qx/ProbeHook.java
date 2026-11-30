@@ -40,6 +40,7 @@ public class ProbeHook implements Application.ActivityLifecycleCallbacks {
             "TdkbActivity", "TaWeekCourseActivity", "ClassmateInfoActivity",
             "TeaInfoActivity", "GrxxActivity", "CourseDetailActivity"));
     private static final String VIEW_TAG = "qx_probe_btn";
+    private static final String NETWORK_VIEW_TAG = "qx_mita_network_btn";
 
     /** 宿主 Intent 里可能承载目标身份的键（不同入口命名不一致，全试一遍）。 */
     private static final String[] K_NAME = {"Name", "name", "xm"};
@@ -62,7 +63,14 @@ public class ProbeHook implements Application.ActivityLifecycleCallbacks {
     @Override
     public void onActivityResumed(Activity a) {
         try {
-            if (!isHost(a) || a.getIntent() == null) {
+            if (a == null || a.getIntent() == null) {
+                return;
+            }
+            if ((PKG + "MitaNew2Activity").equals(a.getClass().getName())) {
+                attachMitaNetworkButton(a);
+                return;
+            }
+            if (!isHost(a)) {
                 return;
             }
             ViewGroup content = (ViewGroup) a.findViewById(android.R.id.content);
@@ -97,6 +105,35 @@ public class ProbeHook implements Application.ActivityLifecycleCallbacks {
         } catch (Throwable t) {
             Log.e(TAG, "inject failed", t);
         }
+    }
+
+    private static void attachMitaNetworkButton(Activity a) {
+        ViewGroup content = (ViewGroup) a.findViewById(android.R.id.content);
+        if (content == null || content.findViewWithTag(NETWORK_VIEW_TAG) != null) {
+            return;
+        }
+        TextView btn = new TextView(a);
+        btn.setTag(NETWORK_VIEW_TAG);
+        btn.setText("同班关系网");
+        btn.setTextSize(12f);
+        btn.setTextColor(Color.WHITE);
+        btn.setGravity(Gravity.CENTER);
+        btn.setBackgroundColor(Color.parseColor("#CC1E6BFF"));
+        int px = dp(a, 10);
+        btn.setPadding(px, px / 2, px, px / 2);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.TOP | Gravity.END;
+        lp.topMargin = dp(a, 56);
+        lp.rightMargin = dp(a, 10);
+        btn.setLayoutParams(lp);
+        btn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                MitaNetworkActivity.open(v.getContext());
+            }
+        });
+        content.addView(btn);
     }
 
     private static boolean isHost(Activity a) {

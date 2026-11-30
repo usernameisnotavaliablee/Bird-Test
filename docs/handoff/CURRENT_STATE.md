@@ -1,20 +1,21 @@
 # 当前状态
 
-更新于 2026-11-30。操作过程见 [执行日志](EXECUTION_LOG.md)。
+更新于 2026-12-01。操作过程见 [执行日志](EXECUTION_LOG.md)。
 
-## 454.114 觅 TA 同班关系组件
+## 454.114 觅 TA 同班关系组件与宿主 APK 接入
 
 - [Android 组件](../../mita-network/README.md)从本人课表的教学班起步，按共享教学班逐层展开。默认 1 步，滑块支持逐层选择和 ∞。
 - 工作线程分批遍历，列表复用行视图。降深度时立即收起更深结果。换号、切学期、授权变更及离开页面时可清除会话数据。
-- 合成数据测试覆盖最短路径、循环、去重、深度上限、512 层连通图和取消。AAR 通过 Android SDK 35 编译及 D8 API 21 转换。
-- 当前产物为 AAR。正式觅 TA 页面接入和 APK 构建需要授权宿主及按查看者过滤的共享数据源。
+- 已接入喜鹊儿宿主页面 `qx.MitaNetworkActivity`（`patch/src/qx/MitaNetworkActivity.java`），经 `qx.MitaEntry`（首页右上角「觅Ta」）及 `MitaNew2Activity` 浮层按钮「同班关系网」进入，内含跳转原版搜索按钮；点击列表同学直接调用 `t9.g.a` 打开 `TaWeekCourseActivity`。
+- 后端数据通过 App 原生 `da.b` + `j0.a` + `OwnTimetableStore` 拉取：第 1 层读取本人已缓存或实时的 `kbdetail_bz` 教学班 `skbj` 并请求 `getKb&step=skbjmc`；扩展第 2–3 层时先核验 `getSettings&step=getMITA`（`state=="1"`）与 `judgeBlackList`（`flag=="0"`），仅对授权同学请求 `kbdetail_bz` 与新增 `skbjmc`（单次上限 20 人、总课程上限 48 门、请求串行限速）。
+- 合成数据测试 `CourseNetworkSmoke` 与 `test_patch_manifest` 通过；完整喜鹊儿 APK 已在 `feat/454.114-mita-network` 分支编译并验签通过。真实登录账号下的前端交互与多层后端联调待真机验证。
 
 ## 可直接安装的魔改 APK
 
-- 产物：`patch/out/qx-454-probe-roster.apk`，74,216,597 字节，2026-11-29 16:51 +0800。
-- SHA-256：`1d7bb2be9478a12c4485e420a75d77e979a3caf5d78bf69c2e47b7faf13fbc8e`。
-- 构建：官方 2.6.454 去壳扁平化 + 明文 DEX + 签名绕过 + 觅Ta门禁/名单补丁 + 原生首页/周课表缓存钩子。
-- 验签：`apksigner verify --verbose` 通过 v1/v2/v3；Android 11 Play Store `user/release-keys` 镜像安装成功，冷启动进入 `LoginActivity`。
+- 产物：`patch/out/qx-454-probe-roster.apk`（同步输出 `patch/out/qx-454-probe.apk`），74,237,077 字节，2026-12-01 00:27 +0800。
+- SHA-256：`ea56b8166dbf669f4d29a5741da660f476017a8bcf4be70de082784c37b0fe51`。
+- 构建：官方 2.6.454 去壳扁平化 + 明文 DEX + 签名绕过 + 觅Ta门禁/名单补丁 + 原生首页/周课表缓存钩子 + `qx.mita` 同班关系网与 `qx.MitaNetworkActivity`（`classes7.dex` 124,812 字节）。
+- 验签：`apksigner verify --verbose` 通过 v1/v2/v3（`qx.keystore`）。本轮尚未在真机/模拟器安装启动 `MitaNetworkActivity` 或用有效账号联调后端。
 - 入口：只使用喜鹊儿原生的首页与周课表页面；不提供独立课表 Activity，不提供独立快捷页。
 - 明确核对：包内不存在 `qx.OfflineTimetableActivity`，Manifest 不存在 `android.app.shortcuts`；独立入口启动会返回 “Activity class … does not exist”。
 - 已修闪退根因：`da.b.n` 新增钩子的寄存器顺序错误，把 `Map` 传给 `Context` 参数，真机级日志为 `java.lang.VerifyError: register v1 has type Map but expected Context`，进入原生 `Main` 时即被 Android 杀进程。现已按 `v0=da.b`、`v1=Context`、`v2=Map`、`v3=callback`、`v4=tag`、`v5=mode` 重排并从官方 APK 与明文 DEX 从零重建。

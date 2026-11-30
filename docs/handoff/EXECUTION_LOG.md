@@ -137,3 +137,10 @@
 - 实现：在 `mita-network/` 加入原生 Android 深度滑块、后台分批搜索、列表和构建脚本。
 - 验证：合成数据测试通过，覆盖 1/2 步、重复名单、不可达成员、5000 行重复名单、512 层和取消。使用 Android SDK 35 编译生成 `mita-network-454.114.aar`，D8 API 21 转换通过。
 - 下一步：由授权宿主提供共享数据源，接入觅 TA 页面后完成 Android 界面和真实会话验收。
+
+## 2026-12-01 00:27 +0800 · 454.114 觅 TA 组件接入喜鹊儿后端并编译 APK
+
+- 核对：检出 `origin/feat/454.114-mita-network`（`1eb6cd6`），确认其仅含 `mita-network/` AAR 组件，未接入宿主页面与喜鹊儿 `da.b` 后端。
+- 实现：在 `MitaNetworkView` 增加行点击/深度变更监听与保深度重绑接口；新增 `patch/src/qx/MitaNetworkActivity.java`、`patch/stubs/t9/g.java`，补全 `patch/stubs/t9/m.java` 与 `TimetableHooks.sendSilent`；接入 `MitaEntry`、`ProbeHook`（`MitaNew2Activity` 浮层入口）、`patch_manifest.py`、`test_patch_manifest.py` 与 `patch/build_probe.sh`。
+- 验证：`CourseNetworkSmoke`（AAR 构建）与 `test_patch_manifest` 通过；`QX_CLEAN=1` 执行 `patch/build_probe.sh` 全量产出 `patch/out/qx-454-probe-roster.apk`（74,237,077 字节，SHA-256 `ea56b8166dbf669f4d29a5741da660f476017a8bcf4be70de082784c37b0fe51`），`classes7.dex`（124,812 字节）含 `qx.MitaNetworkActivity` 与 `qx.mita.*` 且无 stub 泄漏，`aapt2` 与 `apksigner verify`（v1/v2/v3）通过。
+- 不足与下一步：本轮未连接真机或模拟器的有效学校会话实测 `MitaNetworkActivity`；需在设备上保留数据覆盖安装（`adb install -r`）并登录后验证一层同班名单与授权二层扩展。

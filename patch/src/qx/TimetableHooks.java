@@ -545,6 +545,14 @@ public final class TimetableHooks {
         req.r(ctx, tag, mode, Boolean.FALSE);
     }
 
+    /** 供宿主页面发起静默实时请求：跳过 ACache 读回与 1000ms 去重丢弃，并由 callbackError 接管失败。 */
+    public static void sendSilent(b req, Context ctx, String tag, b.e mode) {
+        if (req == null || ctx == null) return;
+        SILENT_REQUESTS.add(req);
+        removeDedupKey(req);
+        req.o(ctx, tag, mode, Boolean.FALSE);
+    }
+
     /** Lqx/TimetableHooks;->isSilent(Lda/b;)Z */
     public static boolean isSilent(b req) {
         return req != null && SILENT_REQUESTS.contains(req);

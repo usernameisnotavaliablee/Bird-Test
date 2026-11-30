@@ -63,6 +63,7 @@ class ManifestPatchTest(unittest.TestCase):
             self.assertEqual(text.count('android:name="qx.Boot"'), 1)
             self.assertEqual(text.count('android:name="qx.BootDump"'), 0)
             self.assertEqual(text.count('android:name="qx.ProbeActivity"'), 1)
+            self.assertEqual(text.count('android:name="qx.MitaNetworkActivity"'), 1)
             self.assertNotIn("com.nesun.stub.ZAP", text)
             self.assertIn('android:name="qc.other.ExistingActivity"', text)
 
