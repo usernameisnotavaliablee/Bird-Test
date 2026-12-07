@@ -182,3 +182,16 @@
 - 验证：`patch/build_probe.sh` 重编通过；模拟器装包后 `am start … --ez qx_selftest true`（1.2 s 自点）日志出 `mita original search hooked` → `mita original search -> network`，面板状态行未被覆盖，无 `mita name editor hook failed`；截图 `patch/out/evidence/mita-embed-20261208.png`。
 - 产物：`patch/out/qx-454-probe-roster.apk`，74,237,077 字节，SHA-256 `0bf5e36cfc9f2fea96ae3a010b19f243b510f8d41048d0cf3c3cd72226fef1a1`；`classes7.dex` 128,988 字节。
 - 未做/待真机：有效学校账号下的第 1 层名单与多层扩展（模拟器无账号，面板停在「未登录」）；原版条件里只有姓名能被本地面板消化，身份/性别/专业/籍贯/入学年级随原版服务端一起失效，点击后摘要行会明写「其余原版条件随服务端失效」。
+
+## 2026-12-08 00:30 +0800 · 修白底白字、接上原版筛选、清掉自拟版本号
+
+- 触发：用户三条——① 分支名 `feat/454.114-mita-network` 里的 454.114 是我自拟的伪版本号；② 关系网名单白底白字；③ 原版页的筛选条件没被用上。
+- 版本号：APK 实测 `versionName=2.6.454 / versionCode=181`，没有任何 454.114。分支改名 `feat/mita-network-panel`；README/状态/日志标题里的 454.114 全部清掉，`qx-454.114-probe.apk` 别名也不再提。
+- 白底白字根因：`android.R.layout.simple_list_item_2` 的 `text1/text2` 取宿主主题的 `textColorPrimary/Secondary`，宿主在蓝底栏主题下把它们设成白色；且原实现用适配器级 `styled` 旗标只在首个视图上设色，复用视图（第 2 行起）仍是默认白色。修复：每次 bind 都显式设色（`#1E2430` 16sp / `#6B7280` 12sp）+ 12dp 内边距，ListView 白底、`#ECEDF1` 1px 分隔、`cacheColorHint` 白色；深度标签与状态行也一并定色。
+- 筛选：原版六个条件全读（姓名/身份/性别/专业/籍贯/入学年级），`MitaNetworkView` 新增 `RowFilter` 由宿主注入；姓名按显示串包含匹配，性别/专业/籍贯/年级用名单自带字段 `xb/zy/jg/rxnj`，缺字段的条件不参与并在摘要明写「未生效 X（名单不含）」；身份=教师恒 0（关系网只含学生）。另外给五个胶囊与三个输入框挂监听，条件一改就重筛，不依赖 `enabled=false` 的「查 找」。
+- 选中态机制（实测）：胶囊的选中是**背景 drawable**——选中项 `bg=<hash>`，未选中 `bg=-1`（无背景），`isSelected/isActivated` 恒 false。`selectedPill` 因此先看状态位、再按 ConstantState 找异类；日志 `mita pills …` 留证。同理可判定初始态 学生+不限。
+- 自检手段（都在代码里、靠 intent extra 开关）：`--ez qx_demo true` 注入 4 个假人验证配色；`--es qx_demo_conditions "gender=女"` 注入条件验证过滤；`--ez qx_selftest true` 1.2 s 自点「查 找」。截图 `patch/out/evidence/mita-rows-20261208.png`（4 行深色字）、`mita-filter-gender-20261208.png`（已筛 性别 女 · 匹配 2/4）。
+- 构建脚本加了 `QX_DEBUG_EXPORT=1` 开关：临时把 `MitaNew2Activity` 置 exported，好在**非 root** 的模拟器上用 shell 直起（默认关，产物 exported=false 已核对）。
+- 模拟器交互仍不可用（记录事实，别再绕）：非 root 直起后应用约 1.3 s 自行 `System.exit(0)`（`Load SignatureKiller library failed` + 环境判定），root 下约 9 s 后自行退出；`input tap` 无论哪种模式都打不进去，所以胶囊点击只能靠上面的机制证据 + 注入条件验证，真机才做得了点击验收。
+- 验证：`CourseNetwork smoke checks passed`；`patch/build_probe.sh` 重编；装包后 demo 截图与日志如上。
+- 产物：`patch/out/qx-454-probe-roster.apk`，74,241,173 字节，SHA-256 `7d8bca2c9c4db9721d18adefef7716089f9dd7d206564872e7d37ef11cb249b4`；`classes7.dex` 138,452 字节。

@@ -99,12 +99,32 @@ public class MitaNetworkPanel extends LinearLayout {
         final String xm;
         final String bjmc;
         final String xb;
+        final String zy;
+        final String jg;
+        final String rxnj;
 
-        PersonMeta(String id, String xm, String bjmc, String xb) {
+        PersonMeta(String id, String xm, String bjmc, String xb, String zy, String jg, String rxnj) {
             this.id = id;
             this.xm = xm;
             this.bjmc = bjmc;
             this.xb = xb;
+            this.zy = zy;
+            this.jg = jg;
+            this.rxnj = rxnj;
+        }
+    }
+
+    /** 原版页条件快照：空串 = 未填。 */
+    private static final class Conditions {
+        String name = "";
+        String identity = "";
+        String gender = "";
+        String major = "";
+        String hometown = "";
+        String grade = "";
+
+        boolean isEmpty() {
+            return name.isEmpty() && major.isEmpty() && hometown.isEmpty() && grade.isEmpty();
         }
     }
 
@@ -115,7 +135,52 @@ public class MitaNetworkPanel extends LinearLayout {
         setOrientation(VERTICAL);
         setBackgroundColor(Color.WHITE);
         buildUi();
-        startLayer1Load();
+        if (host.getIntent() != null && host.getIntent().getBooleanExtra("qx_demo", false)) {
+            seedDemoRows();
+        } else {
+            startLayer1Load();
+        }
+    }
+
+    /** 自检用：`--es qx_demo_conditions "name=李,gender=女,major=软件"`。 */
+    private static Conditions parseConditions(String raw) {
+        Conditions c = new Conditions();
+        for (String part : raw.split(",")) {
+            int eq = part.indexOf('=');
+            if (eq <= 0) continue;
+            String key = part.substring(0, eq).trim();
+            String value = part.substring(eq + 1).trim();
+            if ("name".equals(key)) c.name = value;
+            else if ("identity".equals(key)) c.identity = value;
+            else if ("gender".equals(key)) c.gender = value;
+            else if ("major".equals(key)) c.major = value;
+            else if ("hometown".equals(key)) c.hometown = value;
+            else if ("grade".equals(key)) c.grade = value;
+        }
+        return c;
+    }
+
+    /** 本地可视化自检（宿主 intent 带 --ez qx_demo true）：不联网，塞几行假人验证配色与筛选。 */
+    private void seedDemoRows() {
+        loadedDepth = 1;
+        String[][] people = {
+                {"demo-1", "张三", "计科2301", "男", "计算机科学与技术", "河南开封", "2023级"},
+                {"demo-2", "李四", "计科2301", "女", "计算机科学与技术", "河南郑州", "2023级"},
+                {"demo-3", "王五", "软工2302", "男", "软件工程", "河南洛阳", "2023级"},
+                {"demo-4", "赵六", "计科2301", "女", "软件工程", "河南开封", "2023级"},
+        };
+        List<CourseNetwork.Connection> rows = new ArrayList<CourseNetwork.Connection>();
+        for (String[] p : people) {
+            personMeta.put(p[0], new PersonMeta(p[0], p[1], p[2], p[3], p[4], p[5], p[6]));
+            rows.add(CourseNetwork.synthetic(
+                    new CourseNetwork.Person(p[0], p[1] + "（" + p[2] + "）"), null, 1));
+        }
+        networkView.showRowsForTest(rows);
+        summaryView.setText("演示数据：4 人 · 改条件后点原版「查 找」看过滤");
+        String injected = host.getIntent().getStringExtra("qx_demo_conditions");
+        if (!isBlank(injected)) {
+            applyConditions(parseConditions(injected));
+        }
     }
 
     @Override
@@ -202,36 +267,244 @@ public class MitaNetworkPanel extends LinearLayout {
         }
     }
 
-    /** 原版「查 找」被点击：用原版姓名条件筛关系网，并展开到滑块选的层数。 */
+    /** 原版「查 找」被点击：把原版页面的条件对到关系网名单上，并展开到滑块选的层数。 */
     public void applyOriginalQuery() {
-        String query = originalNameQuery();
-        networkView.setFilter(query);
+        applyConditions(readConditions());
+    }
+
+    private void applyConditions(Conditions cond) {
         int target = Math.min(MAX_EXPANSION_DEPTH, Math.max(1, networkView.getSelectedDepth()));
         pendingDepthTarget = target;
         if (target > loadedDepth && loadedDepth >= 1) {
             maybeExpandToDepth(target);
         }
+        boolean anyXb = false;
+        boolean anyZy = false;
+        boolean anyJg = false;
+        boolean anyNj = false;
+        for (PersonMeta m : personMeta.values()) {
+            anyXb = anyXb || hasGenderValue(m.xb);
+            anyZy = anyZy || !isBlank(m.zy);
+            anyJg = anyJg || !isBlank(m.jg);
+            anyNj = anyNj || !isBlank(m.rxnj);
+        }
+        networkView.setRowFilter(buildFilter(cond, anyXb, anyZy, anyJg, anyNj));
+        Log.i(TAG, "mita conditions name=" + cond.name + " identity=" + cond.identity
+                + " gender=" + cond.gender + " major=" + cond.major
+                + " hometown=" + cond.hometown + " grade=" + cond.grade
+                + " fields xb=" + anyXb + " zy=" + anyZy + " jg=" + anyJg + " rxnj=" + anyNj);
         // 没数据时保留引擎自己的状态行（未登录 / 离线 / 学期失败），别拿空话盖掉
         if (loadedDepth >= 1) {
-            summaryView.setText(isBlank(query)
-                    ? "已按关系深度 " + target + " 步列出可查同学"
-                    : "姓名「" + query + "」→ 关系网深度 " + target + " 步（其余原版条件随服务端失效）");
+            summaryView.setText(describe(cond, target, anyXb, anyZy, anyJg, anyNj));
         }
     }
 
-    private String originalNameQuery() {
+    /** 原版页面上的条件：姓名/身份/性别/专业/籍贯/入学年级。空串代表未填。 */
+    private Conditions readConditions() {
+        Conditions c = new Conditions();
+        c.name = fieldText("activity_mita_edit_xm");
+        c.major = fieldText("activity_mita_edit_zy");
+        c.hometown = fieldText("activity_mita_edit_jg");
+        c.grade = fieldText("activity_mita_text_rxnj");
+        c.gender = selectedPill(new String[]{"activity_mita_layout_nv", "activity_mita_layout_nan",
+                "activity_mita_layout_bx"}, new String[]{"女", "男", "不限"});
+        String identity = selectedPill(new String[]{"activity_mita_layout_stu",
+                "activity_mita_layout_tea"}, new String[]{"学生", "教师"});
+        c.identity = isBlank(identity) ? "学生" : identity;
+        Log.i(TAG, "mita pills " + pillState("activity_mita_layout_stu")
+                + " " + pillState("activity_mita_layout_tea")
+                + " " + pillState("activity_mita_layout_bx")
+                + " " + pillState("activity_mita_layout_nv")
+                + " " + pillState("activity_mita_layout_nan"));
+        return c;
+    }
+
+    private View find(String idName) {
         try {
-            int id = getResources().getIdentifier(
-                    "activity_mita_edit_xm", "id", host.getPackageName());
-            if (id == 0) return "";
-            View v = host.findViewById(id);
-            if (!(v instanceof EditText)) return "";
-            String text = ((EditText) v).getText().toString().trim();
-            // 原版空态会把 hint 当 text 读出来，过滤掉
-            if (text.equals("姓名")) return "";
-            return text;
+            int id = getResources().getIdentifier(idName, "id", host.getPackageName());
+            return id == 0 ? null : host.findViewById(id);
         } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 读文本框；原版空态会把 hint 当 text 显示，按标签过滤。 */
+    private String fieldText(String idName) {
+        View v = find(idName);
+        if (!(v instanceof TextView)) return "";
+        CharSequence cs = ((TextView) v).getText();
+        String text = cs == null ? "" : cs.toString().trim();
+        if (text.equals("姓名") || text.equals("专业") || text.equals("籍贯")
+                || text.equals("入学年级") || text.equals("不限")) {
             return "";
+        }
+        return text;
+    }
+
+    /**
+     * 哪一档被选中：优先 setSelected/setActivated（选择器 drawable 的常规写法），
+     * 没有状态位时退回比对背景 drawable 的 ConstantState 找「异类」。
+     */
+    private String selectedPill(String[] idNames, String[] labels) {
+        View[] views = new View[idNames.length];
+        for (int i = 0; i < idNames.length; i++) {
+            views[i] = find(idNames[i]);
+            if (views[i] != null && (views[i].isSelected() || views[i].isActivated())) {
+                return labels[i];
+            }
+        }
+        Object[] states = new Object[views.length];
+        for (int i = 0; i < views.length; i++) {
+            if (views[i] == null) return "";
+            android.graphics.drawable.Drawable bg = views[i].getBackground();
+            states[i] = bg == null ? null : bg.getConstantState();
+        }
+        int odd = -1;
+        for (int i = 0; i < states.length; i++) {
+            boolean unique = true;
+            for (int j = 0; j < states.length; j++) {
+                if (i != j && sameState(states[i], states[j])) {
+                    unique = false;
+                    break;
+                }
+            }
+            if (unique) {
+                if (odd >= 0) return "";
+                odd = i;
+            }
+        }
+        return odd < 0 ? "" : labels[odd];
+    }
+
+    /** 探针：打印胶囊的选中态与背景 ConstantState，确认宿主用哪种方式表达选中。 */
+    private String pillState(String idName) {
+        View v = find(idName);
+        if (v == null) {
+            return idName.replace("activity_mita_layout_", "") + "=missing";
+        }
+        android.graphics.drawable.Drawable bg = v.getBackground();
+        Object state = bg == null ? null : bg.getConstantState();
+        return idName.replace("activity_mita_layout_", "")
+                + "(s" + (v.isSelected() ? 1 : 0)
+                + "a" + (v.isActivated() ? 1 : 0)
+                + "p" + (v.isPressed() ? 1 : 0)
+                + "bg" + (state == null ? -1 : state.hashCode()) + ")";
+    }
+
+    private static boolean sameState(Object a, Object b) {
+        if (a == null || b == null) return a == b;
+        return a == b || a.equals(b);
+    }
+
+    private static boolean hasGenderValue(String xb) {
+        return !isBlank(xb) && (xb.contains("男") || xb.contains("女"));
+    }
+
+    private MitaNetworkView.RowFilter buildFilter(final Conditions cond, final boolean anyXb,
+                                                  final boolean anyZy, final boolean anyJg,
+                                                  final boolean anyNj) {
+        final boolean byGender = anyXb && !isBlank(cond.gender) && !"不限".equals(cond.gender);
+        final boolean byMajor = anyZy && !isBlank(cond.major);
+        final boolean byHome = anyJg && !isBlank(cond.hometown);
+        final boolean byGrade = anyNj && !isBlank(cond.grade);
+        final String name = cond.name.toLowerCase();
+        return new MitaNetworkView.RowFilter() {
+            @Override
+            public boolean accept(CourseNetwork.Connection connection) {
+                // 关系网只由同班学生构成，教师条件没有对象
+                if ("教师".equals(cond.identity)) return false;
+                if (!name.isEmpty() && !connection.person.name.toLowerCase().contains(name)) {
+                    return false;
+                }
+                PersonMeta m = personMeta.get(connection.person.id);
+                if (m == null) {
+                    return !(byGender || byMajor || byHome || byGrade);
+                }
+                if (byGender && !m.xb.contains(cond.gender)) return false;
+                if (byMajor && !m.zy.contains(cond.major)) return false;
+                if (byHome && !m.jg.contains(cond.hometown)) return false;
+                if (byGrade && !m.rxnj.contains(cond.grade)) return false;
+                return true;
+            }
+        };
+    }
+
+    private String describe(Conditions c, int target, boolean anyXb, boolean anyZy,
+                            boolean anyJg, boolean anyNj) {
+        StringBuilder used = new StringBuilder();
+        StringBuilder ignored = new StringBuilder();
+        if (!isBlank(c.name)) join(used, "姓名 " + c.name);
+        if (!isBlank(c.gender) && !"不限".equals(c.gender)) {
+            join(anyXb ? used : ignored, "性别 " + c.gender);
+        }
+        if ("教师".equals(c.identity)) join(ignored, "身份 教师");
+        if (!isBlank(c.major)) join(anyZy ? used : ignored, "专业 " + c.major);
+        if (!isBlank(c.hometown)) join(anyJg ? used : ignored, "籍贯 " + c.hometown);
+        if (!isBlank(c.grade)) join(anyNj ? used : ignored, "年级 " + c.grade);
+        String head = used.length() == 0 ? "未加条件" : "已筛 " + used;
+        String tail = ignored.length() == 0 ? "" : " · 未生效 " + ignored + "（名单不含）";
+        return head + " · 深度 " + target + " 步" + tail;
+    }
+
+    private static void join(StringBuilder sb, String item) {
+        if (sb.length() > 0) sb.append("、");
+        sb.append(item);
+    }
+
+    private final Runnable conditionsChanged = new Runnable() {
+        @Override
+        public void run() {
+            applyOriginalQuery();
+        }
+    };
+
+    /** 原版条件一改就重筛：那个「查 找」在条件不全时是 enabled=false，不能当唯一入口。 */
+    public void watchOriginalConditions() {
+        String[] pills = {"activity_mita_layout_stu", "activity_mita_layout_tea",
+                "activity_mita_layout_bx", "activity_mita_layout_nv", "activity_mita_layout_nan"};
+        final View.OnTouchListener watch = new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View view, android.view.MotionEvent e) {
+                if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
+                    main.removeCallbacks(conditionsChanged);
+                    main.postDelayed(conditionsChanged, 150);
+                }
+                return false;
+            }
+        };
+        for (String idName : pills) {
+            // 可点的往往是胶囊内层，外层只是包了个背景，两层都挂（返回 false 不影响宿主点击）
+            attachTouch(find(idName), watch, 0);
+        }
+        String[] fields = {"activity_mita_edit_xm", "activity_mita_edit_zy", "activity_mita_edit_jg"};
+        for (String idName : fields) {
+            View v = find(idName);
+            if (!(v instanceof EditText)) continue;
+            ((EditText) v).addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {
+                }
+
+                @Override
+                public void afterTextChanged(Editable s) {
+                    main.removeCallbacks(conditionsChanged);
+                    main.postDelayed(conditionsChanged, 400);
+                }
+            });
+        }
+    }
+
+    private void attachTouch(View v, View.OnTouchListener watch, int depth) {
+        if (v == null || depth > 2) return;
+        v.setOnTouchListener(watch);
+        if (!(v instanceof ViewGroup)) return;
+        ViewGroup group = (ViewGroup) v;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            attachTouch(group.getChildAt(i), watch, depth + 1);
         }
     }
 
@@ -626,8 +899,11 @@ public class MitaNetworkPanel extends LinearLayout {
             if (isBlank(xm)) xm = id;
             String bjmc = firstNonBlank(item, "bjmc", "ssbj");
             String xb = firstNonBlank(item, "xb");
+            String zy = firstNonBlank(item, "zy", "zymc");
+            String jg = firstNonBlank(item, "jg", "jgmc");
+            String rxnj = firstNonBlank(item, "rxnj", "rxnjmc", "nj");
             if (!personMeta.containsKey(id)) {
-                personMeta.put(id, new PersonMeta(id, xm, bjmc, xb));
+                personMeta.put(id, new PersonMeta(id, xm, bjmc, xb, zy, jg, rxnj));
             }
             String display = isBlank(bjmc) ? xm : (xm + "（" + bjmc + "）");
             members.add(new CourseNetwork.Person(id, display));

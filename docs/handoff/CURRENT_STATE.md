@@ -15,6 +15,8 @@
 - 工作线程分批遍历，列表复用行视图。降深度时立即收起更深结果。换号、切学期、授权变更及离开页面时可清除会话数据。
 - 已内嵌进**原版觅Ta 查找页** `MitaNew2Activity`：`qx.MitaNetworkPanel`（由 `qx.ProbeHook` 挂进 `android.R.id.content`，下方 45%，标题栏只有「收起」）只提供层数滑块 + 结果列表。**没有自制搜索框、没有「刷新」、没有「扩展层」**——入口就是原版页面自己的姓名/身份/性别条件与「查 找」按钮：`qx.ProbeHook` 把 `activity_mita_text_cz` 的点击改成 `panel.applyOriginalQuery()`（读原版姓名框 `activity_mita_edit_xm` → `MitaNetworkView.setFilter()` → 按滑块层数续跳）。原版条件里只有姓名落到本地筛选：`PersonMeta` 只有 `xm/bjmc/xb`，专业/籍贯/入学年级/身份要逐人多发请求，当前不做，不假装支持。
 - 点击列表同学直接调用 `t9.g.a` 打开 `TaWeekCourseActivity`。`qx.MitaEntry`（首页右上角「觅Ta」）直达该页；`qx.MitaNetworkActivity` 仅作原版页打不开时的兜底。
+- 条件不只在「查 找」时生效：面板给五个胶囊（身份学生/教师、性别不限/女/男）和三个输入框（姓名/专业/籍贯）挂了监听，条件一改就重筛，摘要行显示「已筛 … · 深度 N 步」或「未生效 X（名单不含）」。姓名按显示串包含匹配；性别/专业/籍贯/入学年级用名单里的 `xb/zy/jg/rxnj`，名单没有的字段不参与；身份=教师恒为 0（关系网只含学生）。胶囊的选中态实测是**背景 drawable**（选中项有 `@drawable/mita_xb_bg_stay`，未选中为 null），不是 `setSelected`——所以按 ConstantState 找「异类」判定，日志 `mita pills stu(s0a0p0bg…)` 留证。
+- 行视图改显式配色（姓名 `#1E2430` 16sp、副行 `#6B7280` 12sp、白底 + 1px 分隔线）。原缺陷：`simple_list_item_2` 取宿主主题的 `textColorPrimary`（白色），白底白字；且首行之后的复用视图漏设颜色。
 - 「查 找」接管有三条冗余路径：① 替换 `activity_mita_text_cz` 的点击监听（并在 600/2000 ms 各重设一次，压住宿主后设监听的可能）；② 给同一按钮挂 `OnTouchListener`（返回 false 不吞事件，点击监听被覆盖时仍能触发）；③ 姓名框 `activity_mita_edit_xm` 设 `IME_ACTION_SEARCH`，键盘动作键/回车同样触发。**必要**：该按钮在无条件/无会话时 `enabled=false`，此时任何监听都不会被派发，第二三条是针对性兜底。
 - 面板自身不依赖「查 找」：登录态就绪即自动拉第 1 层名单，滑块拖动即按跳扩展，点人直开课表。按钮只负责「按姓名筛 + 跳到滑块层数」。
 - 按钮挂载已实测：`adb shell am start … --ez qx_selftest true` 让宿主自己 `performClick()`，日志出 `mita original search -> network`，面板状态行不变（无数据时保留「未登录或缺少服务器配置」）。同一 hook 在真机上靠原版按钮自身的点击投递，机制与出事前一致。
@@ -23,9 +25,9 @@
 
 ## 可直接安装的魔改 APK
 
-- 产物：`patch/out/qx-454-probe-roster.apk`（同步输出 `patch/out/qx-454-probe.apk`），74,237,077 字节，2026-12-08 00:05 +0800。
-- SHA-256：`0bf5e36cfc9f2fea96ae3a010b19f243b510f8d41048d0cf3c3cd72226fef1a1`（含滑块档位修复、原版页内嵌、原版「查 找」接管）。
-- 构建：官方 2.6.454 去壳扁平化 + 明文 DEX + 签名绕过 + 觅Ta门禁/名单补丁 + 原生首页/周课表缓存钩子 + `qx.mita` 同班关系网与 `qx.MitaNetworkActivity`（`classes7.dex` 128,988 字节）。
+- 产物：`patch/out/qx-454-probe-roster.apk`（同步输出 `patch/out/qx-454-probe.apk`），74,241,173 字节，2026-12-08 00:29 +0800。
+- SHA-256：`7d8bca2c9c4db9721d18adefef7716089f9dd7d206564872e7d37ef11cb249b4`（含滑块档位修复、原版页内嵌、原版「查 找」接管、条件筛选与行配色修复）。
+- 构建：官方 2.6.454 去壳扁平化 + 明文 DEX + 签名绕过 + 觅Ta门禁/名单补丁 + 原生首页/周课表缓存钩子 + `qx.mita` 同班关系网与 `qx.MitaNetworkActivity`（`classes7.dex` 138,452 字节）。
 - 验签：`apksigner verify --verbose` 通过 v1/v2/v3（`qx.keystore`）。本轮尚未在真机/模拟器安装启动 `MitaNetworkActivity` 或用有效账号联调后端。
 - 入口：只使用喜鹊儿原生的首页与周课表页面；不提供独立课表 Activity，不提供独立快捷页。
 - 明确核对：包内不存在 `qx.OfflineTimetableActivity`，Manifest 不存在 `android.app.shortcuts`；独立入口启动会返回 “Activity class … does not exist”。

@@ -121,6 +121,32 @@ python3 "$WS/patch/patch_manifest.py" "$TREE/AndroidManifest.xml" qx.Boot \
 python3 "$WS/patch/patch_manifest.py" "$TREE/AndroidManifest.xml" qx.Boot \
   --flatten --probe --check
 
+# 仅调试：把觅Ta 查找页临时置为 exported，好在非 root 的模拟器上用 shell 直起（QX_DEBUG_EXPORT=1）
+if [ "${QX_DEBUG_EXPORT:-0}" = "1" ]; then
+  python3 - "$TREE/AndroidManifest.xml" <<'PYEOF'
+import io, re, sys
+
+path = sys.argv[1]
+name = "com.kingosoft.activity_kb_common.ui.activity.new_wdjx.new_kebiao.MitaNew2Activity"
+text = io.open(path, encoding="utf-8").read()
+pattern = re.compile(r'<activity\b[^>]*?android:name="' + re.escape(name) + r'"[^>]*?>', re.S)
+
+
+def flip(match):
+    block = match.group(0)
+    if 'android:exported="false"' in block:
+        return block.replace('android:exported="false"', 'android:exported="true"', 1)
+    if 'android:exported=' not in block:
+        return block.replace("<activity", '<activity android:exported="true"', 1)
+    return block
+
+
+text, count = pattern.subn(flip, text)
+io.open(path, "w", encoding="utf-8").write(text)
+print("   debug: MitaNew2Activity exported=true (matches=%d)" % count)
+PYEOF
+fi
+
 echo "== 3/8 清壳层 lib/资源"
 rm -f "$TREE"/lib/*/libzprotect.so "$TREE"/assets/origin.apk "$TREE"/assets/libso.zip 2>/dev/null || true
 

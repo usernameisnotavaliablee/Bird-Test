@@ -1,6 +1,8 @@
 package qx.mita;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.LayoutInflater;
@@ -31,6 +33,11 @@ public final class MitaNetworkView extends LinearLayout {
         void onDepthSelected(int depth);
     }
 
+    /** Host-side row filter: 姓名/性别/专业 等条件由宿主决定，组件只负责列表。 */
+    public interface RowFilter {
+        boolean accept(CourseNetwork.Connection connection);
+    }
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private final TextView depthLabel;
     private final SeekBar slider;
@@ -39,6 +46,7 @@ public final class MitaNetworkView extends LinearLayout {
     private final List<CourseNetwork.Connection> rows = new ArrayList<>();
     private final List<CourseNetwork.Connection> visible = new ArrayList<>();
     private String filter = "";
+    private RowFilter rowFilter;
     private final ConnectionsAdapter adapter = new ConnectionsAdapter();
     private ExecutorService worker;
     private CourseNetwork network;
@@ -56,6 +64,8 @@ public final class MitaNetworkView extends LinearLayout {
         setOrientation(VERTICAL);
         int inset = Math.round(16 * getResources().getDisplayMetrics().density);
         depthLabel = new TextView(context);
+        depthLabel.setTextColor(Color.parseColor("#1E2430"));
+        depthLabel.setTextSize(14f);
         depthLabel.setPadding(inset, inset, inset, 0);
         addView(depthLabel);
 
@@ -91,9 +101,15 @@ public final class MitaNetworkView extends LinearLayout {
         });
 
         status = new TextView(context);
+        status.setTextColor(Color.parseColor("#6B7280"));
+        status.setTextSize(12f);
         status.setPadding(inset, 0, inset, inset);
         addView(status);
         list = new ListView(context);
+        list.setBackgroundColor(Color.WHITE);
+        list.setCacheColorHint(Color.WHITE);
+        list.setDivider(new android.graphics.drawable.ColorDrawable(Color.parseColor("#ECEDF1")));
+        list.setDividerHeight(1);
         list.setAdapter(adapter);
         list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override
@@ -122,6 +138,19 @@ public final class MitaNetworkView extends LinearLayout {
     /** 本层列表的本地筛选（姓名/班级）。空串表示不过滤。 */
     public void setFilter(String text) {
         filter = text == null ? "" : text.trim().toLowerCase();
+        renderRows();
+    }
+
+    /** 宿主条件筛选（姓名/性别/专业…）。null 表示不过滤。 */
+    public void setRowFilter(RowFilter value) {
+        rowFilter = value;
+        renderRows();
+    }
+
+    /** 本地可视化自检：直接塞几行数据，不跑遍历。 */
+    public void showRowsForTest(List<CourseNetwork.Connection> connections) {
+        rows.clear();
+        if (connections != null) rows.addAll(connections);
         renderRows();
     }
 
@@ -273,12 +302,16 @@ public final class MitaNetworkView extends LinearLayout {
                 break;
             }
             inDepth++;
-            if (filter.isEmpty() || connection.person.name.toLowerCase().contains(filter)) {
-                visible.add(connection);
+            if (!filter.isEmpty() && !connection.person.name.toLowerCase().contains(filter)) {
+                continue;
             }
+            if (rowFilter != null && !rowFilter.accept(connection)) {
+                continue;
+            }
+            visible.add(connection);
         }
         adapter.notifyDataSetChanged();
-        if (worker == null) {
+        if (worker == null && rows.isEmpty()) {
             status.setText("暂无同班关系数据");
         } else if (nextDepth != 0 && nextDepth <= depth) {
             status.setText("正在查找…");
@@ -317,6 +350,13 @@ public final class MitaNetworkView extends LinearLayout {
             CourseNetwork.Connection connection = getItem(position);
             TextView name = item.findViewById(android.R.id.text1);
             TextView relation = item.findViewById(android.R.id.text2);
+            // 每次都设：复用视图与新建视图的默认色都来自宿主主题（白底白字）
+            int pad = Math.round(12 * item.getResources().getDisplayMetrics().density);
+            item.setPadding(pad, pad, pad, pad);
+            name.setTextColor(Color.parseColor("#1E2430"));
+            name.setTextSize(16f);
+            relation.setTextColor(Color.parseColor("#6B7280"));
+            relation.setTextSize(12f);
             name.setText(connection.person.name);
             relation.setText(connection.via == null
                     ? "第 1 步 · 同班同学"

@@ -41,6 +41,11 @@ public final class CourseNetwork {
         }
     }
 
+    /** Local visual self-check only: rows built without running a traversal. */
+    public static Connection synthetic(Person person, Person via, int depth) {
+        return new Connection(person, via, depth);
+    }
+
     public static final class Batch {
         public final List<Connection> rows;
         /** Depth of the next pending course, or zero after traversal ends. */

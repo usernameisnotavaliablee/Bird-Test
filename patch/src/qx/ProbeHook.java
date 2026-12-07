@@ -133,6 +133,7 @@ public class ProbeHook implements Application.ActivityLifecycleCallbacks {
             lp.gravity = Gravity.BOTTOM;
             content.addView(panel, lp);
             hookOriginalSearchButton(a, panel);
+            panel.watchOriginalConditions();
             Log.i(TAG, "mita panel embedded into " + a.getClass().getSimpleName());
         } catch (Throwable t) {
             Log.e(TAG, "mita panel embed failed", t);
