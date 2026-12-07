@@ -161,4 +161,5 @@
 - 修复：档位改为固定上限 `maxDepth`（宿主 `setMaxDepth(MAX_EXPANSION_DEPTH)` 注入，默认 3），滑块范围 `0..maxDepth-1` → 1…N 步，删除 ∞ 档与发现驱动的 `maxFiniteDepth` 增长（`mita-network/src/qx/mita/MitaNetworkView.java`）。
 - 顺带修掉同类缺陷：`MitaNetworkActivity.maybeExpandToDepth` 原先允许一次跳到目标层（1→3）却只跑了一跳，导致第 3 层标注完成但数据为空；改为一跳一跑、完成后按 `pendingDepthTarget` 续跳，降低深度则立即停止续跳。
 - 验证：`bash mita-network/build.sh <android-33/android.jar> /tmp/mita-check.aar` → `CourseNetwork smoke checks passed`；`patch/src` + `patch/stubs` + `mita-network/src` 全量 `javac -source 8` 通过；`patch/build_probe.sh` 重编 APK。
-- 未做：真机验证（无有效学校会话）；「滑块嵌入原版搜索页」仍未做，现有入口仍是独立 `MitaNetworkActivity`。
+- 产物：重编 `patch/out/qx-454-probe-roster.apk`（= `qx-454-probe.apk` = `qx-454.114-probe.apk`），74,237,077 字节，SHA-256 `50e165105bdcf12bd22f85cf5f7fc7c4d00f183a955be41792951aa2d9cf06f1`；`classes7.dex`（125,512 字节）已确认含 `setMaxDepth` 且不含 `∞` 字形。
+- 未做：真机验证（无有效学校会话）；「滑块嵌入原版搜索页」仍未做，现有入口仍是独立 `MitaNetworkActivity`；单跳仍受 `MAX_PEOPLE_CHECKED_PER_RUN=20` 限制，第 3 层在超 20 人的班上可能只覆盖前 20 人。

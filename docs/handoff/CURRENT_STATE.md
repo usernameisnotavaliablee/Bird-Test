@@ -19,9 +19,9 @@
 
 ## 可直接安装的魔改 APK
 
-- 产物：`patch/out/qx-454-probe-roster.apk`（同步输出 `patch/out/qx-454-probe.apk`），74,237,077 字节，2026-12-01 00:27 +0800。
-- SHA-256：`ea56b8166dbf669f4d29a5741da660f476017a8bcf4be70de082784c37b0fe51`。
-- 构建：官方 2.6.454 去壳扁平化 + 明文 DEX + 签名绕过 + 觅Ta门禁/名单补丁 + 原生首页/周课表缓存钩子 + `qx.mita` 同班关系网与 `qx.MitaNetworkActivity`（`classes7.dex` 124,812 字节）。
+- 产物：`patch/out/qx-454-probe-roster.apk`（同步输出 `patch/out/qx-454-probe.apk` 与 `qx-454.114-probe.apk`），74,237,077 字节，2026-12-07 23:08 +0800。
+- SHA-256：`50e165105bdcf12bd22f85cf5f7fc7c4d00f183a955be41792951aa2d9cf06f1`（含滑块档位修复 `bf8bb10`）。
+- 构建：官方 2.6.454 去壳扁平化 + 明文 DEX + 签名绕过 + 觅Ta门禁/名单补丁 + 原生首页/周课表缓存钩子 + `qx.mita` 同班关系网与 `qx.MitaNetworkActivity`（`classes7.dex` 125,512 字节）。
 - 验签：`apksigner verify --verbose` 通过 v1/v2/v3（`qx.keystore`）。本轮尚未在真机/模拟器安装启动 `MitaNetworkActivity` 或用有效账号联调后端。
 - 入口：只使用喜鹊儿原生的首页与周课表页面；不提供独立课表 Activity，不提供独立快捷页。
 - 明确核对：包内不存在 `qx.OfflineTimetableActivity`，Manifest 不存在 `android.app.shortcuts`；独立入口启动会返回 “Activity class … does not exist”。
