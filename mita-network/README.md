@@ -1,4 +1,4 @@
-# 454.114 觅 TA 同班关系组件
+# 觅 TA 同班关系组件（喜鹊儿 2.6.454）
 
 从本人课表的教学班出发。第 1 步显示本人同班同学，第 2 步沿第 1 步同学的共享教学班展开。每人显示最短距离和上一跳。
 
@@ -9,7 +9,7 @@
 需要 JDK 11+ 和 Android SDK Platform 35。构建会先运行合成数据验证，再生成 Android 库。
 
 ```sh
-bash mita-network/build.sh "$ANDROID_HOME/platforms/android-35/android.jar" /tmp/mita-network-454.114.aar
+bash mita-network/build.sh "$ANDROID_HOME/platforms/android-35/android.jar" /tmp/mita-network.aar
 ```
 
 ## 接入觅 TA

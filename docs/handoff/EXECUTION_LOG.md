@@ -131,16 +131,16 @@
 - 运行证据：合成登录态可进入原生 `Main`，最终日志无 `FATAL EXCEPTION` 和 `VerifyError`；清空模拟器测试数据后全新冷启动 639 ms 显示 `LogoImageActivity` 并进入原生 `LoginActivity`，无闪退。截图 `patch/evidence/qx-final-login-20261129.png`。
 - 限制：合成账号不是服务器有效会话，不能冒充真实课表、3 秒预取或飞行模式完整验收。仍需用户保留数据覆盖安装后，以有效登录态测试；安装后续包必须使用 `adb install -r`，不得先卸载。
 
-## 2026-11-30 17:17 +0800 · 454.114 觅 TA 同班关系组件
+## 2026-11-30 17:17 +0800 · 觅 TA 同班关系组件
 
 - 核对：以 `b974641` 为基线。组件接收本人教学班和按查看者授权的共享关系快照。
 - 实现：在 `mita-network/` 加入原生 Android 深度滑块、后台分批搜索、列表和构建脚本。
-- 验证：合成数据测试通过，覆盖 1/2 步、重复名单、不可达成员、5000 行重复名单、512 层和取消。使用 Android SDK 35 编译生成 `mita-network-454.114.aar`，D8 API 21 转换通过。
+- 验证：合成数据测试通过，覆盖 1/2 步、重复名单、不可达成员、5000 行重复名单、512 层和取消。使用 Android SDK 35 编译生成 `mita-network.aar`，D8 API 21 转换通过。
 - 下一步：由授权宿主提供共享数据源，接入觅 TA 页面后完成 Android 界面和真实会话验收。
 
-## 2026-12-01 00:27 +0800 · 454.114 觅 TA 组件接入喜鹊儿后端并编译 APK
+## 2026-12-01 00:27 +0800 · 觅 TA 组件接入喜鹊儿后端并编译 APK
 
-- 核对：检出 `origin/feat/454.114-mita-network`（`1eb6cd6`），确认其仅含 `mita-network/` AAR 组件，未接入宿主页面与喜鹊儿 `da.b` 后端。
+- 核对：检出 `origin/feat/mita-network-panel`（`1eb6cd6`），确认其仅含 `mita-network/` AAR 组件，未接入宿主页面与喜鹊儿 `da.b` 后端。
 - 实现：在 `MitaNetworkView` 增加行点击/深度变更监听与保深度重绑接口；新增 `patch/src/qx/MitaNetworkActivity.java`、`patch/stubs/t9/g.java`，补全 `patch/stubs/t9/m.java` 与 `TimetableHooks.sendSilent`；接入 `MitaEntry`、`ProbeHook`（`MitaNew2Activity` 浮层入口）、`patch_manifest.py`、`test_patch_manifest.py` 与 `patch/build_probe.sh`。
 - 验证：`CourseNetworkSmoke`（AAR 构建）与 `test_patch_manifest` 通过；`QX_CLEAN=1` 执行 `patch/build_probe.sh` 全量产出 `patch/out/qx-454-probe-roster.apk`（74,237,077 字节，SHA-256 `ea56b8166dbf669f4d29a5741da660f476017a8bcf4be70de082784c37b0fe51`），`classes7.dex`（124,812 字节）含 `qx.MitaNetworkActivity` 与 `qx.mita.*` 且无 stub 泄漏，`aapt2` 与 `apksigner verify`（v1/v2/v3）通过。
 - 不足与下一步：本轮未连接真机或模拟器的有效学校会话实测 `MitaNetworkActivity`；需在设备上保留数据覆盖安装（`adb install -r`）并登录后验证一层同班名单与授权二层扩展。
@@ -161,7 +161,7 @@
 - 修复：档位改为固定上限 `maxDepth`（宿主 `setMaxDepth(MAX_EXPANSION_DEPTH)` 注入，默认 3），滑块范围 `0..maxDepth-1` → 1…N 步，删除 ∞ 档与发现驱动的 `maxFiniteDepth` 增长（`mita-network/src/qx/mita/MitaNetworkView.java`）。
 - 顺带修掉同类缺陷：`MitaNetworkActivity.maybeExpandToDepth` 原先允许一次跳到目标层（1→3）却只跑了一跳，导致第 3 层标注完成但数据为空；改为一跳一跑、完成后按 `pendingDepthTarget` 续跳，降低深度则立即停止续跳。
 - 验证：`bash mita-network/build.sh <android-33/android.jar> /tmp/mita-check.aar` → `CourseNetwork smoke checks passed`；`patch/src` + `patch/stubs` + `mita-network/src` 全量 `javac -source 8` 通过；`patch/build_probe.sh` 重编 APK。
-- 产物：重编 `patch/out/qx-454-probe-roster.apk`（= `qx-454-probe.apk` = `qx-454.114-probe.apk`），74,237,077 字节，SHA-256 `50e165105bdcf12bd22f85cf5f7fc7c4d00f183a955be41792951aa2d9cf06f1`；`classes7.dex`（125,512 字节）已确认含 `setMaxDepth` 且不含 `∞` 字形。
+- 产物：重编 `patch/out/qx-454-probe-roster.apk`（= `qx-454-probe.apk` = `qx-454-probe.apk`），74,237,077 字节，SHA-256 `50e165105bdcf12bd22f85cf5f7fc7c4d00f183a955be41792951aa2d9cf06f1`；`classes7.dex`（125,512 字节）已确认含 `setMaxDepth` 且不含 `∞` 字形。
 - 未做：真机验证（无有效学校会话）；「滑块嵌入原版搜索页」仍未做，现有入口仍是独立 `MitaNetworkActivity`；单跳仍受 `MAX_PEOPLE_CHECKED_PER_RUN=20` 限制，第 3 层在超 20 人的班上可能只覆盖前 20 人。
 
 ## 2026-12-08 00:05 +0800 · 滑块嵌进原版觅Ta 查找页（不再另开界面）
@@ -170,7 +170,7 @@
 - 实现：把原 Activity 的引擎与 UI 整体下沉为 `patch/src/qx/MitaNetworkPanel.java`（`extends LinearLayout`，构造即拉数、脱离窗口 `release()`）；`qx.MitaNetworkActivity` 缩成兜底外壳；`qx.ProbeHook` 在 `onActivityResumed` 命中 `MitaNew2Activity` 时把面板挂进 `android.R.id.content`（下方 58%，标题栏「收起」可回原版查找条件）；`qx.MitaEntry` 直接进原版页。面板新增本地筛选框（姓名/班级），`MitaNetworkView.setFilter()` 做行过滤（BFS 前缀 + 关键词，状态栏显示「匹配 x / y」）。
 - 原因：原版「按条件查找」2026-11-20 起服务端返 HTTP 200 零字节、客户端 `callbackError` 空实现 → 只转圈。面板把 `getKb&step=skbjmc` / `getSettings&step=getMITA` / `judgeBlackList` 这条仍可用的按 uuid 取人链路搬回该页。
 - 验证：`javac --release 8`（patch/src + stubs + mita-network）通过；`CourseNetwork smoke checks passed`；`patch/build_probe.sh` 重编；android-30 arm64 模拟器 `adb root` 直启 `MitaNew2Activity`，logcat 出现 `mita panel embedded into MitaNew2Activity`，截图 `patch/out/evidence/mita-embed-20261207.png`（工具栏「刷新/扩展层/收起」+ 筛选框 + 「关系深度 1 步」滑块 + 结果区，原版姓名/身份/性别/专业/籍贯条件仍在页面上半部）。
-- 产物：`patch/out/qx-454-probe-roster.apk`（= `qx-454-probe.apk` = `qx-454.114-probe.apk`），SHA-256 `387f95638b1d11be0f250a36be4381987b90d942ee5a8908d20ea9845dab80ee`；`classes7.dex` 含 `Lqx/MitaNetworkPanel;`、`setMaxDepth`、`筛同学`。
+- 产物：`patch/out/qx-454-probe-roster.apk`（= `qx-454-probe.apk` = `qx-454-probe.apk`），SHA-256 `387f95638b1d11be0f250a36be4381987b90d942ee5a8908d20ea9845dab80ee`；`classes7.dex` 含 `Lqx/MitaNetworkPanel;`、`setMaxDepth`、`筛同学`。
 - 未做：真机登录态下的一层名单/多层扩展实测（模拟器无学校账号，面板停在「未登录」）；模拟器里应用弹「不支持在root环境下运行」是 adbd root 触发，与改动无关。
 
 ## 2026-12-08 00:06 +0800 · 原版「查 找」接管落地 + 去掉自作的条件入口

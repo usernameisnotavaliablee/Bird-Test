@@ -9,7 +9,7 @@
 - 未做：动态提交抓包与重放对照（需本人账号与学校授权）；提交 step 与字段全集在 `libkdvmp.so` VMP 内，静态不可见。
 - 合规：全程未构造/发送真实请求，未枚举他人数据。
 
-## 454.114 觅 TA 同班关系组件与宿主 APK 接入
+## 觅 TA 同班关系组件与宿主 APK 接入（喜鹊儿 2.6.454）
 
 - [Android 组件](../../mita-network/README.md)从本人课表的教学班起步，按共享教学班逐层展开。默认 1 步，滑块档位固定为 1…6 步，∞ 档已删除——它等价于上限且占掉最高有限档，导致只剩「1、2、∞」。上限 6 不是审美选择：每加一层都要按人拉课表核验同班，单次运行预算 `MAX_PEOPLE_CHECKED_PER_RUN = 20` 人、`MAX_TOTAL_COURSES = 48` 门课，第 6 步基本吃满。
 - 工作线程分批遍历，列表复用行视图。降深度时立即收起更深结果。换号、切学期、授权变更及离开页面时可清除会话数据。
@@ -19,11 +19,11 @@
 - 面板自身不依赖「查 找」：登录态就绪即自动拉第 1 层名单，滑块拖动即按跳扩展，点人直开课表。按钮只负责「按姓名筛 + 跳到滑块层数」。
 - 按钮挂载已实测：`adb shell am start … --ez qx_selftest true` 让宿主自己 `performClick()`，日志出 `mita original search -> network`，面板状态行不变（无数据时保留「未登录或缺少服务器配置」）。同一 hook 在真机上靠原版按钮自身的点击投递，机制与出事前一致。
 - 后端数据通过 App 原生 `da.b` + `j0.a` + `OwnTimetableStore` 拉取：第 1 层读取本人已缓存或实时的 `kbdetail_bz` 教学班 `skbj` 并请求 `getKb&step=skbjmc`；扩展更高层时先核验 `getSettings&step=getMITA`（`state=="1"`）与 `judgeBlackList`（`flag=="0"`），仅对授权同学请求 `kbdetail_bz` 与新增 `skbjmc`（单次上限 20 人、总课程上限 48 门、请求串行限速）。
-- 合成数据测试 `CourseNetworkSmoke` 与 `test_patch_manifest` 通过；完整喜鹊儿 APK 已在 `feat/454.114-mita-network` 分支编译并验签通过。真实登录账号下的多层后端联调待真机验证（模拟器无校方账号，面板如实显示未登录）。
+- 合成数据测试 `CourseNetworkSmoke` 与 `test_patch_manifest` 通过；完整喜鹊儿 APK 已在 `feat/mita-network-panel` 分支编译并验签通过。真实登录账号下的多层后端联调待真机验证（模拟器无校方账号，面板如实显示未登录）。
 
 ## 可直接安装的魔改 APK
 
-- 产物：`patch/out/qx-454-probe-roster.apk`（同步输出 `patch/out/qx-454-probe.apk` 与 `qx-454.114-probe.apk`），74,237,077 字节，2026-12-08 00:05 +0800。
+- 产物：`patch/out/qx-454-probe-roster.apk`（同步输出 `patch/out/qx-454-probe.apk`），74,237,077 字节，2026-12-08 00:05 +0800。
 - SHA-256：`0bf5e36cfc9f2fea96ae3a010b19f243b510f8d41048d0cf3c3cd72226fef1a1`（含滑块档位修复、原版页内嵌、原版「查 找」接管）。
 - 构建：官方 2.6.454 去壳扁平化 + 明文 DEX + 签名绕过 + 觅Ta门禁/名单补丁 + 原生首页/周课表缓存钩子 + `qx.mita` 同班关系网与 `qx.MitaNetworkActivity`（`classes7.dex` 128,988 字节）。
 - 验签：`apksigner verify --verbose` 通过 v1/v2/v3（`qx.keystore`）。本轮尚未在真机/模拟器安装启动 `MitaNetworkActivity` 或用有效账号联调后端。
