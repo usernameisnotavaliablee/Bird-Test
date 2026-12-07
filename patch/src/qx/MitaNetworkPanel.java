@@ -15,7 +15,6 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -63,17 +62,14 @@ public class MitaNetworkPanel extends LinearLayout {
     private static final long LAYER1_STEP_DELAY_MS = 280L;
     private static final long LAYER2_STEP_DELAY_MS = 480L;
     private static final long REQUEST_TIMEOUT_MS = 20000L;
-    private static final int MAX_EXPANSION_DEPTH = 3;
+    private static final int MAX_EXPANSION_DEPTH = 6;
     private static final int MAX_PEOPLE_CHECKED_PER_RUN = 20;
     private static final int MAX_TOTAL_COURSES = 48;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private TextView summaryView;
-    private EditText searchBox;
-    private Button collapseButton;
+    private TextView collapseButton;
     private int expandedHeight;
-    private Button refreshButton;
-    private Button expandButton;
     private MitaNetworkView networkView;
 
     private final Set<String> ownCourseIds = new LinkedHashSet<String>();
@@ -153,25 +149,6 @@ public class MitaNetworkPanel extends LinearLayout {
         title.setTextColor(Color.parseColor("#1E2430"));
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        refreshButton = makeHeaderButton("刷新");
-        refreshButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startLayer1Load();
-            }
-        });
-        header.addView(refreshButton);
-
-        expandButton = makeHeaderButton("扩展层");
-        expandButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                int desired = Math.max(2, Math.min(MAX_EXPANSION_DEPTH, loadedDepth + 1));
-                maybeExpandToDepth(desired);
-            }
-        });
-        header.addView(expandButton);
-
         collapseButton = makeHeaderButton("收起");
         collapseButton.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -194,26 +171,6 @@ public class MitaNetworkPanel extends LinearLayout {
 
         networkView = new MitaNetworkView(host);
         networkView.setMaxDepth(MAX_EXPANSION_DEPTH);
-        searchBox = new EditText(host);
-        searchBox.setSingleLine(true);
-        searchBox.setHint("筛同学：姓名或班级");
-        searchBox.setTextSize(13f);
-        searchBox.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-            }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-            }
-
-            @Override
-            public void afterTextChanged(android.text.Editable s) {
-                networkView.setFilter(s == null ? "" : s.toString());
-            }
-        });
-        root.addView(searchBox, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         networkView.setOnPersonClickListener(new MitaNetworkView.OnPersonClickListener() {
             @Override
             public void onPersonClick(CourseNetwork.Connection connection) {
@@ -245,6 +202,39 @@ public class MitaNetworkPanel extends LinearLayout {
         }
     }
 
+    /** 原版「查 找」被点击：用原版姓名条件筛关系网，并展开到滑块选的层数。 */
+    public void applyOriginalQuery() {
+        String query = originalNameQuery();
+        networkView.setFilter(query);
+        int target = Math.min(MAX_EXPANSION_DEPTH, Math.max(1, networkView.getSelectedDepth()));
+        pendingDepthTarget = target;
+        if (target > loadedDepth && loadedDepth >= 1) {
+            maybeExpandToDepth(target);
+        }
+        // 没数据时保留引擎自己的状态行（未登录 / 离线 / 学期失败），别拿空话盖掉
+        if (loadedDepth >= 1) {
+            summaryView.setText(isBlank(query)
+                    ? "已按关系深度 " + target + " 步列出可查同学"
+                    : "姓名「" + query + "」→ 关系网深度 " + target + " 步（其余原版条件随服务端失效）");
+        }
+    }
+
+    private String originalNameQuery() {
+        try {
+            int id = getResources().getIdentifier(
+                    "activity_mita_edit_xm", "id", host.getPackageName());
+            if (id == 0) return "";
+            View v = host.findViewById(id);
+            if (!(v instanceof EditText)) return "";
+            String text = ((EditText) v).getText().toString().trim();
+            // 原版空态会把 hint 当 text 读出来，过滤掉
+            if (text.equals("姓名")) return "";
+            return text;
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
     /** 收起只留标题栏，方便回到原版页面上半部的查找条件。 */
     private void toggleCollapsed() {
         ViewGroup.LayoutParams lp = getLayoutParams();
@@ -257,11 +247,14 @@ public class MitaNetworkPanel extends LinearLayout {
         collapseButton.setText(collapsed ? "收起" : "展开");
     }
 
-    private Button makeHeaderButton(String label) {
-        Button btn = new Button(host);
+    /** 原版页是扁平的，别再塞一个灰色 Material 按钮进去。 */
+    private TextView makeHeaderButton(String label) {
+        TextView btn = new TextView(host);
         btn.setText(label);
-        btn.setTextSize(12f);
-        btn.setAllCaps(false);
+        btn.setTextSize(13f);
+        btn.setTextColor(Color.parseColor("#2C6BED"));
+        btn.setGravity(Gravity.CENTER);
+        btn.setPadding(dp(8), dp(4), dp(8), dp(4));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.leftMargin = dp(4);
@@ -307,12 +300,6 @@ public class MitaNetworkPanel extends LinearLayout {
 
     private void setBusy(boolean busy) {
         loading = busy;
-        if (refreshButton != null) {
-            refreshButton.setEnabled(true);
-        }
-        if (expandButton != null) {
-            expandButton.setEnabled(!busy && loadedDepth >= 1 && loadedDepth < MAX_EXPANSION_DEPTH);
-        }
     }
 
     private void startLayer1Load() {
@@ -339,7 +326,7 @@ public class MitaNetworkPanel extends LinearLayout {
         if (isBlank(activeSemester)) {
             if (!i0.c(host)) {
                 setBusy(false);
-                summaryView.setText("当前离线且无本地学期缓存，请联网后点「刷新」");
+                summaryView.setText("当前离线且无本地学期缓存，请联网后重进本页");
                 return;
             }
             summaryView.setText("正在获取当前学期…");

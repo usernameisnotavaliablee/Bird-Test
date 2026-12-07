@@ -172,3 +172,13 @@
 - 验证：`javac --release 8`（patch/src + stubs + mita-network）通过；`CourseNetwork smoke checks passed`；`patch/build_probe.sh` 重编；android-30 arm64 模拟器 `adb root` 直启 `MitaNew2Activity`，logcat 出现 `mita panel embedded into MitaNew2Activity`，截图 `patch/out/evidence/mita-embed-20261207.png`（工具栏「刷新/扩展层/收起」+ 筛选框 + 「关系深度 1 步」滑块 + 结果区，原版姓名/身份/性别/专业/籍贯条件仍在页面上半部）。
 - 产物：`patch/out/qx-454-probe-roster.apk`（= `qx-454-probe.apk` = `qx-454.114-probe.apk`），SHA-256 `387f95638b1d11be0f250a36be4381987b90d942ee5a8908d20ea9845dab80ee`；`classes7.dex` 含 `Lqx/MitaNetworkPanel;`、`setMaxDepth`、`筛同学`。
 - 未做：真机登录态下的一层名单/多层扩展实测（模拟器无学校账号，面板停在「未登录」）；模拟器里应用弹「不支持在root环境下运行」是 adbd root 触发，与改动无关。
+
+## 2026-12-08 00:06 +0800 · 原版「查 找」接管落地 + 去掉自作的条件入口
+
+- 触发：用户连否两版——底部自带搜索框、「扩展层」工具栏、深度只给 3 档都不对；要的是原版页自己的条件 + 原版「查 找」按钮驱动关系网。
+- 改动：① 删除面板自带的搜索框、「刷新」、「扩展层」工具栏，面板只剩「关系深度 N 步」滑块 + 结果列表 + 扁平「收起」；② 深度上限 3 → 6（`MAX_EXPANSION_DEPTH`），理由写进 README：每加一层要逐人拉课表核验同班，单次预算 20 人/48 门课，第 6 层基本吃满，再加只会空转；③ `ProbeHook.hookOriginalSearchButton` 接管 `activity_mita_text_cz`：点击监听 + `OnTouchListener` 冗余 + 600/2000 ms 重设，另把 `activity_mita_edit_xm` 设成 `IME_ACTION_SEARCH` 作为第二条入口；④ `applyOriginalQuery` 只读原版姓名框（过滤 hint「姓名」），无数据时不再用「已按…步列出」盖掉引擎状态行；⑤ 面板高度 58% → 45%，收起按钮由 Material `Button` 改扁平蓝色 `TextView`，贴近原版页风格。
+- 关键发现：无条件/无会话时原版「查 找」是 `enabled=false`（uiautomator dump 实测），disabled 的 View 根本不派发触摸/点击——所以监听接管必须在按钮可点时才有意义，故加触摸监听与姓名框回车两条兜底，并让面板自身不依赖该按钮。
+- 调试弯路（记下来别再踩）：模拟器里 `input tap` 对整页无效，误判为「触摸没到 View / 监听被覆盖」。真因是 ① Google 日历的 `WhatsNewFullScreen` 全屏 OOBE 窗口抢焦点（`dumpsys window` 的 `mCurrentFocus` 是 Calendar，不是本页）；② `adb root` 下本页会弹「不支持在root环境下运行」并在 ~9 s 后自杀，窗口失去输入能力。判断触摸问题前先看 `mCurrentFocus`。
+- 验证：`patch/build_probe.sh` 重编通过；模拟器装包后 `am start … --ez qx_selftest true`（1.2 s 自点）日志出 `mita original search hooked` → `mita original search -> network`，面板状态行未被覆盖，无 `mita name editor hook failed`；截图 `patch/out/evidence/mita-embed-20261208.png`。
+- 产物：`patch/out/qx-454-probe-roster.apk`，74,237,077 字节，SHA-256 `0bf5e36cfc9f2fea96ae3a010b19f243b510f8d41048d0cf3c3cd72226fef1a1`；`classes7.dex` 128,988 字节。
+- 未做/待真机：有效学校账号下的第 1 层名单与多层扩展（模拟器无账号，面板停在「未登录」）；原版条件里只有姓名能被本地面板消化，身份/性别/专业/籍贯/入学年级随原版服务端一起失效，点击后摘要行会明写「其余原版条件随服务端失效」。

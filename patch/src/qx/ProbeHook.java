@@ -6,12 +6,17 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
@@ -122,14 +127,115 @@ public class ProbeHook implements Application.ActivityLifecycleCallbacks {
         try {
             MitaNetworkPanel panel = new MitaNetworkPanel(a);
             panel.setTag(NETWORK_VIEW_TAG);
-            int height = a.getResources().getDisplayMetrics().heightPixels * 58 / 100;
+            int height = a.getResources().getDisplayMetrics().heightPixels * 45 / 100;
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, height);
             lp.gravity = Gravity.BOTTOM;
             content.addView(panel, lp);
+            hookOriginalSearchButton(a, panel);
             Log.i(TAG, "mita panel embedded into " + a.getClass().getSimpleName());
         } catch (Throwable t) {
             Log.e(TAG, "mita panel embed failed", t);
+        }
+    }
+
+    /** 原版「查 找」(activity_mita_text_cz) 改走关系网；原接口自 2026-11-20 起返 200 空包体。 */
+    private static long lastSearchFire;
+
+    private static void hookOriginalSearchButton(Activity a, final MitaNetworkPanel panel) {
+        try {
+            int id = a.getResources().getIdentifier(
+                    "activity_mita_text_cz", "id", a.getPackageName());
+            if (id == 0) {
+                Log.w(TAG, "mita search button id not found");
+                return;
+            }
+            View btn = a.findViewById(id);
+            if (btn == null) {
+                return;
+            }
+            final Runnable fire = new Runnable() {
+                @Override
+                public void run() {
+                    long now = SystemClock.elapsedRealtime();
+                    if (now - lastSearchFire < 400) {
+                        return;
+                    }
+                    lastSearchFire = now;
+                    Log.i(TAG, "mita original search -> network");
+                    panel.applyOriginalQuery();
+                }
+            };
+            final View.OnClickListener click = new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    fire.run();
+                }
+            };
+            // 点击监听可能被宿主重设，触摸监听兜一层：命中按钮照样触发（返回 false 不吞事件）
+            final View.OnTouchListener touch = new View.OnTouchListener() {
+                @Override
+                public boolean onTouch(View v, MotionEvent e) {
+                    if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                        fire.run();
+                    }
+                    return false;
+                }
+            };
+            Runnable rehook = new Runnable() {
+                @Override
+                public void run() {
+                    btn.setOnClickListener(click);
+                    btn.setOnTouchListener(touch);
+                }
+            };
+            rehook.run();
+            // 宿主页面数据就绪后可能重设监听，隔两拍再压一次
+            btn.postDelayed(rehook, 600);
+            btn.postDelayed(rehook, 2000);
+            // 原版「查 找」在条件不足时是 enabled=false，点不动；姓名框的回车键当第二条入口
+            hookNameEditorAction(a, fire);
+            // 自检：`am start --ez qx_selftest true` 时代点一次「查 找」，验证监听是否还在
+            if (a.getIntent() != null && a.getIntent().getBooleanExtra("qx_selftest", false)) {
+                btn.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        btn.performClick();
+                    }
+                }, 1200);
+            }
+            Log.i(TAG, "mita original search hooked");
+        } catch (Throwable t) {
+            Log.e(TAG, "mita search hook failed", t);
+        }
+    }
+
+    /** 姓名框（Mita_edit）按键盘动作键同样触发关系网查找。 */
+    private static void hookNameEditorAction(Activity a, final Runnable fire) {
+        try {
+            int id = a.getResources().getIdentifier(
+                    "activity_mita_edit_xm", "id", a.getPackageName());
+            if (id == 0) return;
+            View v = a.findViewById(id);
+            if (!(v instanceof EditText)) return;
+            EditText name = (EditText) v;
+            name.setSingleLine(true);
+            name.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+            name.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+                @Override
+                public boolean onEditorAction(TextView tv, int actionId, KeyEvent event) {
+                    boolean enter = event != null
+                            && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                            && event.getAction() == KeyEvent.ACTION_DOWN;
+                    if (actionId == EditorInfo.IME_ACTION_SEARCH || enter) {
+                        fire.run();
+                        return true;
+                    }
+                    return false;
+                }
+            });
+        } catch (Throwable t) {
+            Log.e(TAG, "mita name editor hook failed", t);
         }
     }
 
