@@ -153,3 +153,12 @@
 - 关键结论：① 正选走 `da.b/ba.b` 统一签名 POST（`param/param2/timestamp/echo/encrptSecretKey/xqerSign` + `token` + `appinfo`），与觅Ta 同一传输栈；签名私钥由包内常量（`yt6n78` + 种子）可离线复现，`xqerSign` 只是防篡改；② 客户端 0 处「抽签/中签/志愿/立即选课」，提交结果只按 `zxjg=="0"` 渲染「提交成功/提交失败:reason」；③ 「提交≠选中」：河南大学 2026-12-01 通知第一轮随机抽签、江汉按绩点批量筛选、海大页签不代表选中，升达退补选先到先得；④ 客户端门禁只有 `prohibit`（`SkbjActivity.java:138-141`）、业务须知、二次确认、课程范围必选，时间窗/学分上限/名额均只展示；⑤ `zsxk_zl` 直连模式下 `da/b.java:1412-1428` 原样 map 不加密，是学校配置相关的潜在弱面；⑥ 提交请求 step 与字段全集在 `libkdvmp.so` VMP（`GregoryActivity` 88 native、外层 0 Java 体），静态不可判定。
 - 文档更正：`CLAUDE.md` 的「POST 表单与 GET query 两种形态」应为「主通道一律 POST 表单」；「觅Ta 请求无令牌无签名」应为「明文参数无 token，但请求外壳带 token，签名可复现」。
 - 下一步（未执行，需本人账号与学校授权）：抓一次正选提交看 `param` 明文；对照测试 timestamp/echo 重放、窗口外提交与超限提交的服务端行为。
+
+## 2026-12-07 23:20 +0800 · 修复同班关系滑块档位跳变（1、2、∞）
+
+- 触发：真机使用反馈，深度滑块只有「1 步、2 步、∞」三档，2 之后直接跳到 ∞。
+- 根因：`MitaNetworkView` 的档位上限由发现进度驱动（`maxFiniteDepth` 初值 2，只有遍历到第 3 层才会增长），而最深一档被映射成 `ALL_DEPTHS`(∞)。要发现第 3 层必须先选到第 3 层 → 自锁，第 3 档永远是 ∞；宿主侧 `MAX_EXPANSION_DEPTH=3` 又把 ∞ 夹回 3，∞ 与上限同名不同实。
+- 修复：档位改为固定上限 `maxDepth`（宿主 `setMaxDepth(MAX_EXPANSION_DEPTH)` 注入，默认 3），滑块范围 `0..maxDepth-1` → 1…N 步，删除 ∞ 档与发现驱动的 `maxFiniteDepth` 增长（`mita-network/src/qx/mita/MitaNetworkView.java`）。
+- 顺带修掉同类缺陷：`MitaNetworkActivity.maybeExpandToDepth` 原先允许一次跳到目标层（1→3）却只跑了一跳，导致第 3 层标注完成但数据为空；改为一跳一跑、完成后按 `pendingDepthTarget` 续跳，降低深度则立即停止续跳。
+- 验证：`bash mita-network/build.sh <android-33/android.jar> /tmp/mita-check.aar` → `CourseNetwork smoke checks passed`；`patch/src` + `patch/stubs` + `mita-network/src` 全量 `javac -source 8` 通过；`patch/build_probe.sh` 重编 APK。
+- 未做：真机验证（无有效学校会话）；「滑块嵌入原版搜索页」仍未做，现有入口仍是独立 `MitaNetworkActivity`。

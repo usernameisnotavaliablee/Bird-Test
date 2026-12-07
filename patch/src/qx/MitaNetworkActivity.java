@@ -85,6 +85,7 @@ public class MitaNetworkActivity extends Activity {
     private String userType = "STU";
     private String activeSemester = "";
     private int loadedDepth = 0;
+    private int pendingDepthTarget = 0;
     private int authorizedExpandedTotal = 0;
     private int skippedPrivacyTotal = 0;
     private int failedRosterCount = 0;
@@ -188,6 +189,7 @@ public class MitaNetworkActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         networkView = new MitaNetworkView(this);
+        networkView.setMaxDepth(MAX_EXPANSION_DEPTH);
         networkView.setOnPersonClickListener(new MitaNetworkView.OnPersonClickListener() {
             @Override
             public void onPersonClick(CourseNetwork.Connection connection) {
@@ -197,9 +199,8 @@ public class MitaNetworkActivity extends Activity {
         networkView.setOnDepthSelectedListener(new MitaNetworkView.OnDepthSelectedListener() {
             @Override
             public void onDepthSelected(int depth) {
-                int target = depth == CourseNetwork.ALL_DEPTHS
-                        ? MAX_EXPANSION_DEPTH
-                        : Math.min(MAX_EXPANSION_DEPTH, depth);
+                int target = Math.min(MAX_EXPANSION_DEPTH, Math.max(1, depth));
+                pendingDepthTarget = target;
                 if (target > loadedDepth && loadedDepth >= 1) {
                     maybeExpandToDepth(target);
                 }
@@ -263,6 +264,7 @@ public class MitaNetworkActivity extends Activity {
         personMeta.clear();
         checkedPeople.clear();
         loadedDepth = 0;
+        pendingDepthTarget = 0;
         authorizedExpandedTotal = 0;
         skippedPrivacyTotal = 0;
         failedRosterCount = 0;
@@ -648,12 +650,15 @@ public class MitaNetworkActivity extends Activity {
             summaryView.setText("已达本页课程数上限（" + MAX_TOTAL_COURSES + " 门），保留当前授权快照");
             return;
         }
-        final int clampedTarget = Math.min(MAX_EXPANSION_DEPTH, Math.max(loadedDepth + 1, targetDepth));
+        // One hop per run: the next layer only exists once this hop's rosters arrive.
+        pendingDepthTarget = Math.min(MAX_EXPANSION_DEPTH, Math.max(1, targetDepth));
+        final int step = loadedDepth + 1;
         List<CourseNetwork.Person> frontier = collectFrontierPeople(loadedDepth);
         if (frontier.isEmpty()) {
-            loadedDepth = Math.max(loadedDepth, clampedTarget);
+            loadedDepth = Math.max(loadedDepth, step);
             setBusy(false);
             summaryView.setText("第 " + loadedDepth + " 层暂无可继续扩展的同班同学");
+            continuePendingExpansion();
             return;
         }
         final List<CourseNetwork.Person> capped = frontier.size() > MAX_PEOPLE_CHECKED_PER_RUN
@@ -662,7 +667,22 @@ public class MitaNetworkActivity extends Activity {
         final int token = activeToken;
         setBusy(true);
         final ArrayDeque<String> discoveredCourses = new ArrayDeque<String>();
-        expandCandidateQueue(token, capped, 0, discoveredCourses, clampedTarget);
+        expandCandidateQueue(token, capped, 0, discoveredCourses, step);
+    }
+
+    private void continuePendingExpansion() {
+        final int target = pendingDepthTarget;
+        if (loading || target <= loadedDepth || loadedDepth >= MAX_EXPANSION_DEPTH) {
+            return;
+        }
+        main.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!destroyed && target == pendingDepthTarget) {
+                    maybeExpandToDepth(target);
+                }
+            }
+        }, LAYER2_STEP_DELAY_MS);
     }
 
     private List<CourseNetwork.Person> collectFrontierPeople(int frontierDepth) {
@@ -710,6 +730,7 @@ public class MitaNetworkActivity extends Activity {
                     summaryView.setText("第 " + loadedDepth + " 层完成 · 授权展开 "
                             + authorizedExpandedTotal + " 人，跳过未开觅Ta/受限 "
                             + skippedPrivacyTotal + " 人 · 当前可见 " + totalPeople + " 人");
+                    continuePendingExpansion();
                 }
             });
             return;

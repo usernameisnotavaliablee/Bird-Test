@@ -11,7 +11,7 @@
 
 ## 454.114 觅 TA 同班关系组件与宿主 APK 接入
 
-- [Android 组件](../../mita-network/README.md)从本人课表的教学班起步，按共享教学班逐层展开。默认 1 步，滑块支持逐层选择和 ∞。
+- [Android 组件](../../mita-network/README.md)从本人课表的教学班起步，按共享教学班逐层展开。默认 1 步，滑块档位固定为 1…3 步（宿主注入的层数上限），∞ 档已删除——它等价于上限且占掉最高有限档，导致只剩「1、2、∞」。
 - 工作线程分批遍历，列表复用行视图。降深度时立即收起更深结果。换号、切学期、授权变更及离开页面时可清除会话数据。
 - 已接入喜鹊儿宿主页面 `qx.MitaNetworkActivity`（`patch/src/qx/MitaNetworkActivity.java`），经 `qx.MitaEntry`（首页右上角「觅Ta」）及 `MitaNew2Activity` 浮层按钮「同班关系网」进入，内含跳转原版搜索按钮；点击列表同学直接调用 `t9.g.a` 打开 `TaWeekCourseActivity`。
 - 后端数据通过 App 原生 `da.b` + `j0.a` + `OwnTimetableStore` 拉取：第 1 层读取本人已缓存或实时的 `kbdetail_bz` 教学班 `skbj` 并请求 `getKb&step=skbjmc`；扩展第 2–3 层时先核验 `getSettings&step=getMITA`（`state=="1"`）与 `judgeBlackList`（`flag=="0"`），仅对授权同学请求 `kbdetail_bz` 与新增 `skbjmc`（单次上限 20 人、总课程上限 48 门、请求串行限速）。

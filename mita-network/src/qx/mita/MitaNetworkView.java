@@ -43,7 +43,8 @@ public final class MitaNetworkView extends LinearLayout {
     private OnPersonClickListener personClickListener;
     private OnDepthSelectedListener depthSelectedListener;
     private int depth = 1;
-    private int maxFiniteDepth = 2;
+    /** Fixed stop count. The host owns the traversal budget; discovery never widens the slider. */
+    private int maxDepth = 3;
     private int nextDepth;
     private boolean dragging;
     private boolean inFlight;
@@ -116,6 +117,13 @@ public final class MitaNetworkView extends LinearLayout {
         return depth;
     }
 
+    /** Set how many layers the slider offers. Host owns the budget (requests per layer). */
+    public void setMaxDepth(int value) {
+        maxDepth = Math.max(1, value);
+        depth = Math.min(depth, maxDepth);
+        syncSlider();
+    }
+
     /** Supply the signed-in viewer's own courses and a viewer-scoped immutable share snapshot. */
     public void bind(String selfId, Collection<String> ownCourseIds,
                      Map<String, ? extends List<CourseNetwork.Person>> sharedByCourse) {
@@ -128,14 +136,11 @@ public final class MitaNetworkView extends LinearLayout {
                      int initialDepth) {
         clear();
         int targetDepth = initialDepth == CourseNetwork.ALL_DEPTHS
-                ? CourseNetwork.ALL_DEPTHS
-                : Math.max(1, initialDepth);
+                ? maxDepth
+                : Math.max(1, Math.min(maxDepth, initialDepth));
         ExecutorService source = Executors.newSingleThreadExecutor();
         worker = source;
         depth = targetDepth;
-        if (targetDepth != CourseNetwork.ALL_DEPTHS) {
-            maxFiniteDepth = Math.max(maxFiniteDepth, targetDepth);
-        }
         nextDepth = 1;
         inFlight = true;
         slider.setEnabled(true);
@@ -158,7 +163,6 @@ public final class MitaNetworkView extends LinearLayout {
         network = null;
         rows.clear();
         depth = 1;
-        maxFiniteDepth = 2;
         nextDepth = 0;
         dragging = false;
         inFlight = false;
@@ -175,7 +179,7 @@ public final class MitaNetworkView extends LinearLayout {
     }
 
     private int selectionFor(int progress) {
-        return progress == slider.getMax() ? CourseNetwork.ALL_DEPTHS : progress + 1;
+        return Math.max(1, Math.min(maxDepth, progress + 1));
     }
 
     private void selectDepth(int selection) {
@@ -190,15 +194,15 @@ public final class MitaNetworkView extends LinearLayout {
 
     private void syncSlider() {
         if (!dragging) {
-            slider.setMax(maxFiniteDepth);
-            slider.setProgress(depth == CourseNetwork.ALL_DEPTHS ? maxFiniteDepth : depth - 1);
-            describeDepth(depth);
+            int selected = Math.max(1, Math.min(maxDepth, depth));
+            slider.setMax(maxDepth - 1);
+            slider.setProgress(selected - 1);
+            describeDepth(selected);
         }
     }
 
     private void describeDepth(int selection) {
-        String value = selection == CourseNetwork.ALL_DEPTHS ? "∞" : selection + " 步";
-        String label = "关系深度 " + value;
+        String label = "关系深度 " + Math.max(1, Math.min(maxDepth, selection)) + " 步";
         depthLabel.setText(label);
         slider.setContentDescription(label);
     }
@@ -235,8 +239,6 @@ public final class MitaNetworkView extends LinearLayout {
             rows.addAll(batch.rows);
             nextDepth = batch.nextDepth;
             network = nextDepth == 0 ? null : cursor;
-            int lastDiscoveredDepth = rows.isEmpty() ? 1 : rows.get(rows.size() - 1).depth;
-            maxFiniteDepth = Math.max(maxFiniteDepth, Math.max(nextDepth, lastDiscoveredDepth));
             syncSlider();
             renderRows();
             if (network == null) {
