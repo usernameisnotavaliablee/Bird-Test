@@ -144,3 +144,12 @@
 - 实现：在 `MitaNetworkView` 增加行点击/深度变更监听与保深度重绑接口；新增 `patch/src/qx/MitaNetworkActivity.java`、`patch/stubs/t9/g.java`，补全 `patch/stubs/t9/m.java` 与 `TimetableHooks.sendSilent`；接入 `MitaEntry`、`ProbeHook`（`MitaNew2Activity` 浮层入口）、`patch_manifest.py`、`test_patch_manifest.py` 与 `patch/build_probe.sh`。
 - 验证：`CourseNetworkSmoke`（AAR 构建）与 `test_patch_manifest` 通过；`QX_CLEAN=1` 执行 `patch/build_probe.sh` 全量产出 `patch/out/qx-454-probe-roster.apk`（74,237,077 字节，SHA-256 `ea56b8166dbf669f4d29a5741da660f476017a8bcf4be70de082784c37b0fe51`），`classes7.dex`（124,812 字节）含 `qx.MitaNetworkActivity` 与 `qx.mita.*` 且无 stub 泄漏，`aapt2` 与 `apksigner verify`（v1/v2/v3）通过。
 - 不足与下一步：本轮未连接真机或模拟器的有效学校会话实测 `MitaNetworkActivity`；需在设备上保留数据覆盖安装（`adb install -r`）并登录后验证一层同班名单与授权二层扩展。
+
+## 2026-12-07 18:05 +0800 · 选课「学业服务-正选」鉴权静态分析
+
+- 触发：用户问正选提交的选课请求是否存在类似觅Ta 的弱鉴权（可本地制造的立即选课参数 / 由服务端抽签决定的参数）。
+- 方法：Team Lead + 3 个并行分析员（传输层 / 客户端门禁与结果语义 / 外部协议佐证），只做静态阅读、本地算法复算与公开资料检索，未构造或发送任何真实请求。
+- 产物：`analysis/选课正选鉴权静态分析.md`（汇总）+ `analysis/选课鉴权-传输层.md`（347 行）+ `analysis/选课鉴权-客户端门禁与语义.md`（432 行）+ `analysis/选课鉴权-外部协议.md`（294 行）。
+- 关键结论：① 正选走 `da.b/ba.b` 统一签名 POST（`param/param2/timestamp/echo/encrptSecretKey/xqerSign` + `token` + `appinfo`），与觅Ta 同一传输栈；签名私钥由包内常量（`yt6n78` + 种子）可离线复现，`xqerSign` 只是防篡改；② 客户端 0 处「抽签/中签/志愿/立即选课」，提交结果只按 `zxjg=="0"` 渲染「提交成功/提交失败:reason」；③ 「提交≠选中」：河南大学 2026-12-01 通知第一轮随机抽签、江汉按绩点批量筛选、海大页签不代表选中，升达退补选先到先得；④ 客户端门禁只有 `prohibit`（`SkbjActivity.java:138-141`）、业务须知、二次确认、课程范围必选，时间窗/学分上限/名额均只展示；⑤ `zsxk_zl` 直连模式下 `da/b.java:1412-1428` 原样 map 不加密，是学校配置相关的潜在弱面；⑥ 提交请求 step 与字段全集在 `libkdvmp.so` VMP（`GregoryActivity` 88 native、外层 0 Java 体），静态不可判定。
+- 文档更正：`CLAUDE.md` 的「POST 表单与 GET query 两种形态」应为「主通道一律 POST 表单」；「觅Ta 请求无令牌无签名」应为「明文参数无 token，但请求外壳带 token，签名可复现」。
+- 下一步（未执行，需本人账号与学校授权）：抓一次正选提交看 `param` 明文；对照测试 timestamp/echo 重放、窗口外提交与超限提交的服务端行为。
