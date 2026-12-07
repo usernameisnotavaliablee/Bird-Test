@@ -39,20 +39,20 @@ public class MitaEntry extends TextView {
         });
     }
 
-    /** 打开觅Ta同班关系网（内含跳转原版搜索入口）。 */
+    /** 直接进原版觅Ta 查找页；同班关系网（层数滑块）由 ProbeHook 嵌在该页下半部。 */
     public static void open(Context ctx) {
+        Intent i = new Intent();
+        i.setClassName(ctx.getPackageName(), MITA_HOME);
+        if (!(ctx instanceof Activity)) {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
         try {
-            MitaNetworkActivity.open(ctx);
-            Log.i("qx", "mita entry: start MitaNetworkActivity");
+            ctx.startActivity(i);
+            Log.i("qx", "mita entry: start MitaNew2Activity");
         } catch (Throwable t) {
-            Log.e("qx", "mita entry failed, fallback to MitaNew2Activity", t);
-            Intent i = new Intent();
-            i.setClassName(ctx.getPackageName(), MITA_HOME);
-            if (!(ctx instanceof Activity)) {
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            }
+            Log.e("qx", "mita entry: original page failed, fallback to panel activity", t);
             try {
-                ctx.startActivity(i);
+                MitaNetworkActivity.open(ctx);
             } catch (Throwable inner) {
                 Toast.makeText(ctx, "觅Ta 入口启动失败: " + inner, Toast.LENGTH_LONG).show();
             }

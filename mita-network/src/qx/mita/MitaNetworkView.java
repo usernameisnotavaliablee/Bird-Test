@@ -37,6 +37,8 @@ public final class MitaNetworkView extends LinearLayout {
     private final TextView status;
     private final ListView list;
     private final List<CourseNetwork.Connection> rows = new ArrayList<>();
+    private final List<CourseNetwork.Connection> visible = new ArrayList<>();
+    private String filter = "";
     private final ConnectionsAdapter adapter = new ConnectionsAdapter();
     private ExecutorService worker;
     private CourseNetwork network;
@@ -115,6 +117,12 @@ public final class MitaNetworkView extends LinearLayout {
 
     public int getSelectedDepth() {
         return depth;
+    }
+
+    /** 本层列表的本地筛选（姓名/班级）。空串表示不过滤。 */
+    public void setFilter(String text) {
+        filter = text == null ? "" : text.trim().toLowerCase();
+        renderRows();
     }
 
     /** Set how many layers the slider offers. Host owns the budget (requests per layer). */
@@ -257,41 +265,41 @@ public final class MitaNetworkView extends LinearLayout {
     }
 
     private void renderRows() {
-        // Connections arrive in breadth-first order. Only expose the selected prefix.
-        int low = 0;
-        int high = rows.size();
-        while (low < high) {
-            int mid = low + (high - low) / 2;
-            if (rows.get(mid).depth <= depth) {
-                low = mid + 1;
-            } else {
-                high = mid;
+        // Connections arrive in breadth-first order: keep the prefix within the selected depth.
+        int inDepth = 0;
+        visible.clear();
+        for (CourseNetwork.Connection connection : rows) {
+            if (connection.depth > depth) {
+                break;
+            }
+            inDepth++;
+            if (filter.isEmpty() || connection.person.name.toLowerCase().contains(filter)) {
+                visible.add(connection);
             }
         }
-        if (adapter.visibleCount != low) {
-            adapter.visibleCount = low;
-            adapter.notifyDataSetChanged();
-        }
+        adapter.notifyDataSetChanged();
         if (worker == null) {
             status.setText("暂无同班关系数据");
         } else if (nextDepth != 0 && nextDepth <= depth) {
-            status.setText(low == 0 ? "正在查找…" : low + " 位同学，正在查找…");
+            status.setText("正在查找…");
+        } else if (inDepth == 0) {
+            status.setText("暂无可见同学");
+        } else if (visible.size() == inDepth) {
+            status.setText(inDepth + " 位同学");
         } else {
-            status.setText(low == 0 ? "暂无可见同学" : low + " 位同学");
+            status.setText("匹配 " + visible.size() + " / " + inDepth + " 位同学");
         }
     }
 
     private final class ConnectionsAdapter extends BaseAdapter {
-        private int visibleCount;
-
         @Override
         public int getCount() {
-            return visibleCount;
+            return visible.size();
         }
 
         @Override
         public CourseNetwork.Connection getItem(int position) {
-            return rows.get(position);
+            return visible.get(position);
         }
 
         @Override

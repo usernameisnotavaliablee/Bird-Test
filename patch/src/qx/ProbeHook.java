@@ -63,11 +63,14 @@ public class ProbeHook implements Application.ActivityLifecycleCallbacks {
     @Override
     public void onActivityResumed(Activity a) {
         try {
-            if (a == null || a.getIntent() == null) {
+            if (a == null) {
                 return;
             }
             if ((PKG + "MitaNew2Activity").equals(a.getClass().getName())) {
-                attachMitaNetworkButton(a);
+                attachMitaNetworkPanel(a);
+                return;
+            }
+            if (a.getIntent() == null) {
                 return;
             }
             if (!isHost(a)) {
@@ -107,33 +110,27 @@ public class ProbeHook implements Application.ActivityLifecycleCallbacks {
         }
     }
 
-    private static void attachMitaNetworkButton(Activity a) {
+    /**
+     * 原版觅Ta 查找页：不另开界面，直接在页面下半部挂同班关系网（层数滑块 + 筛选 + 结果）。
+     * 原版服务器查找自 2026-11-20 起返回 200 空包，这里用「按 uuid 取人」链路把查找救回来。
+     */
+    private static void attachMitaNetworkPanel(Activity a) {
         ViewGroup content = (ViewGroup) a.findViewById(android.R.id.content);
         if (content == null || content.findViewWithTag(NETWORK_VIEW_TAG) != null) {
             return;
         }
-        TextView btn = new TextView(a);
-        btn.setTag(NETWORK_VIEW_TAG);
-        btn.setText("同班关系网");
-        btn.setTextSize(12f);
-        btn.setTextColor(Color.WHITE);
-        btn.setGravity(Gravity.CENTER);
-        btn.setBackgroundColor(Color.parseColor("#CC1E6BFF"));
-        int px = dp(a, 10);
-        btn.setPadding(px, px / 2, px, px / 2);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.gravity = Gravity.TOP | Gravity.END;
-        lp.topMargin = dp(a, 56);
-        lp.rightMargin = dp(a, 10);
-        btn.setLayoutParams(lp);
-        btn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                MitaNetworkActivity.open(v.getContext());
-            }
-        });
-        content.addView(btn);
+        try {
+            MitaNetworkPanel panel = new MitaNetworkPanel(a);
+            panel.setTag(NETWORK_VIEW_TAG);
+            int height = a.getResources().getDisplayMetrics().heightPixels * 58 / 100;
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, height);
+            lp.gravity = Gravity.BOTTOM;
+            content.addView(panel, lp);
+            Log.i(TAG, "mita panel embedded into " + a.getClass().getSimpleName());
+        } catch (Throwable t) {
+            Log.e(TAG, "mita panel embed failed", t);
+        }
     }
 
     private static boolean isHost(Activity a) {

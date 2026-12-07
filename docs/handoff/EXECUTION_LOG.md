@@ -163,3 +163,12 @@
 - 验证：`bash mita-network/build.sh <android-33/android.jar> /tmp/mita-check.aar` → `CourseNetwork smoke checks passed`；`patch/src` + `patch/stubs` + `mita-network/src` 全量 `javac -source 8` 通过；`patch/build_probe.sh` 重编 APK。
 - 产物：重编 `patch/out/qx-454-probe-roster.apk`（= `qx-454-probe.apk` = `qx-454.114-probe.apk`），74,237,077 字节，SHA-256 `50e165105bdcf12bd22f85cf5f7fc7c4d00f183a955be41792951aa2d9cf06f1`；`classes7.dex`（125,512 字节）已确认含 `setMaxDepth` 且不含 `∞` 字形。
 - 未做：真机验证（无有效学校会话）；「滑块嵌入原版搜索页」仍未做，现有入口仍是独立 `MitaNetworkActivity`；单跳仍受 `MAX_PEOPLE_CHECKED_PER_RUN=20` 限制，第 3 层在超 20 人的班上可能只覆盖前 20 人。
+
+## 2026-12-08 00:05 +0800 · 滑块嵌进原版觅Ta 查找页（不再另开界面）
+
+- 触发：用户指出上一轮仍是独立 `MitaNetworkActivity`，要的是在原版搜索页里做层数滑块、无缝救回原版查找。
+- 实现：把原 Activity 的引擎与 UI 整体下沉为 `patch/src/qx/MitaNetworkPanel.java`（`extends LinearLayout`，构造即拉数、脱离窗口 `release()`）；`qx.MitaNetworkActivity` 缩成兜底外壳；`qx.ProbeHook` 在 `onActivityResumed` 命中 `MitaNew2Activity` 时把面板挂进 `android.R.id.content`（下方 58%，标题栏「收起」可回原版查找条件）；`qx.MitaEntry` 直接进原版页。面板新增本地筛选框（姓名/班级），`MitaNetworkView.setFilter()` 做行过滤（BFS 前缀 + 关键词，状态栏显示「匹配 x / y」）。
+- 原因：原版「按条件查找」2026-11-20 起服务端返 HTTP 200 零字节、客户端 `callbackError` 空实现 → 只转圈。面板把 `getKb&step=skbjmc` / `getSettings&step=getMITA` / `judgeBlackList` 这条仍可用的按 uuid 取人链路搬回该页。
+- 验证：`javac --release 8`（patch/src + stubs + mita-network）通过；`CourseNetwork smoke checks passed`；`patch/build_probe.sh` 重编；android-30 arm64 模拟器 `adb root` 直启 `MitaNew2Activity`，logcat 出现 `mita panel embedded into MitaNew2Activity`，截图 `patch/out/evidence/mita-embed-20261207.png`（工具栏「刷新/扩展层/收起」+ 筛选框 + 「关系深度 1 步」滑块 + 结果区，原版姓名/身份/性别/专业/籍贯条件仍在页面上半部）。
+- 产物：`patch/out/qx-454-probe-roster.apk`（= `qx-454-probe.apk` = `qx-454.114-probe.apk`），SHA-256 `387f95638b1d11be0f250a36be4381987b90d942ee5a8908d20ea9845dab80ee`；`classes7.dex` 含 `Lqx/MitaNetworkPanel;`、`setMaxDepth`、`筛同学`。
+- 未做：真机登录态下的一层名单/多层扩展实测（模拟器无学校账号，面板停在「未登录」）；模拟器里应用弹「不支持在root环境下运行」是 adbd root 触发，与改动无关。

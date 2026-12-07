@@ -13,14 +13,14 @@
 
 - [Android 组件](../../mita-network/README.md)从本人课表的教学班起步，按共享教学班逐层展开。默认 1 步，滑块档位固定为 1…3 步（宿主注入的层数上限），∞ 档已删除——它等价于上限且占掉最高有限档，导致只剩「1、2、∞」。
 - 工作线程分批遍历，列表复用行视图。降深度时立即收起更深结果。换号、切学期、授权变更及离开页面时可清除会话数据。
-- 已接入喜鹊儿宿主页面 `qx.MitaNetworkActivity`（`patch/src/qx/MitaNetworkActivity.java`），经 `qx.MitaEntry`（首页右上角「觅Ta」）及 `MitaNew2Activity` 浮层按钮「同班关系网」进入，内含跳转原版搜索按钮；点击列表同学直接调用 `t9.g.a` 打开 `TaWeekCourseActivity`。
+- 已内嵌进**原版觅Ta 查找页** `MitaNew2Activity`：`qx.MitaNetworkPanel`（由 `qx.ProbeHook` 挂进 `android.R.id.content`，下方 58%，可「收起」）提供层数滑块 + 本地筛选 + 结果列表，原版姓名/身份/性别/专业/籍贯条件保持可用；`qx.MitaEntry`（首页右上角「觅Ta」）直达该页。点击列表同学直接调用 `t9.g.a` 打开 `TaWeekCourseActivity`。`qx.MitaNetworkActivity` 仅作原版页打不开时的兜底。
 - 后端数据通过 App 原生 `da.b` + `j0.a` + `OwnTimetableStore` 拉取：第 1 层读取本人已缓存或实时的 `kbdetail_bz` 教学班 `skbj` 并请求 `getKb&step=skbjmc`；扩展第 2–3 层时先核验 `getSettings&step=getMITA`（`state=="1"`）与 `judgeBlackList`（`flag=="0"`），仅对授权同学请求 `kbdetail_bz` 与新增 `skbjmc`（单次上限 20 人、总课程上限 48 门、请求串行限速）。
 - 合成数据测试 `CourseNetworkSmoke` 与 `test_patch_manifest` 通过；完整喜鹊儿 APK 已在 `feat/454.114-mita-network` 分支编译并验签通过。真实登录账号下的前端交互与多层后端联调待真机验证。
 
 ## 可直接安装的魔改 APK
 
-- 产物：`patch/out/qx-454-probe-roster.apk`（同步输出 `patch/out/qx-454-probe.apk` 与 `qx-454.114-probe.apk`），74,237,077 字节，2026-12-07 23:08 +0800。
-- SHA-256：`50e165105bdcf12bd22f85cf5f7fc7c4d00f183a955be41792951aa2d9cf06f1`（含滑块档位修复 `bf8bb10`）。
+- 产物：`patch/out/qx-454-probe-roster.apk`（同步输出 `patch/out/qx-454-probe.apk` 与 `qx-454.114-probe.apk`），74,237,077 字节，2026-12-08 00:02 +0800。
+- SHA-256：`387f95638b1d11be0f250a36be4381987b90d942ee5a8908d20ea9845dab80ee`（含滑块档位修复与原版页内嵌）。
 - 构建：官方 2.6.454 去壳扁平化 + 明文 DEX + 签名绕过 + 觅Ta门禁/名单补丁 + 原生首页/周课表缓存钩子 + `qx.mita` 同班关系网与 `qx.MitaNetworkActivity`（`classes7.dex` 125,512 字节）。
 - 验签：`apksigner verify --verbose` 通过 v1/v2/v3（`qx.keystore`）。本轮尚未在真机/模拟器安装启动 `MitaNetworkActivity` 或用有效账号联调后端。
 - 入口：只使用喜鹊儿原生的首页与周课表页面；不提供独立课表 Activity，不提供独立快捷页。
