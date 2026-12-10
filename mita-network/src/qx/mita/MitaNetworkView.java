@@ -65,8 +65,8 @@ public final class MitaNetworkView extends LinearLayout {
         int inset = Math.round(16 * getResources().getDisplayMetrics().density);
         depthLabel = new TextView(context);
         depthLabel.setTextColor(Color.parseColor("#1E2430"));
-        depthLabel.setTextSize(14f);
-        depthLabel.setPadding(inset, inset, inset, 0);
+        depthLabel.setTextSize(13f);
+        depthLabel.setPadding(inset, inset / 2, inset, 0);
         addView(depthLabel);
 
         slider = new SeekBar(context);
@@ -103,7 +103,7 @@ public final class MitaNetworkView extends LinearLayout {
         status = new TextView(context);
         status.setTextColor(Color.parseColor("#6B7280"));
         status.setTextSize(12f);
-        status.setPadding(inset, 0, inset, inset);
+        status.setPadding(inset, 0, inset, inset / 2);
         addView(status);
         list = new ListView(context);
         list.setBackgroundColor(Color.WHITE);
@@ -145,6 +145,17 @@ public final class MitaNetworkView extends LinearLayout {
     public void setRowFilter(RowFilter value) {
         rowFilter = value;
         renderRows();
+    }
+
+    /** 列表当前首个可见行，扩展后 rebind 用来别把手滑到的位置丢回顶部。 */
+    public int getFirstVisiblePosition() {
+        return list.getFirstVisiblePosition();
+    }
+
+    public void restoreScrollTo(int position) {
+        if (position > 0 && position < adapter.getCount()) {
+            list.setSelection(position);
+        }
     }
 
     /** 本地可视化自检：直接塞几行数据，不跑遍历。 */
@@ -280,6 +291,7 @@ public final class MitaNetworkView extends LinearLayout {
             renderRows();
             if (network == null) {
                 source.shutdown();
+                worker = null;
             } else if (nextDepth <= depth) {
                 main.postDelayed(this::schedule, 16);
             }
@@ -317,6 +329,8 @@ public final class MitaNetworkView extends LinearLayout {
             status.setText("正在查找…");
         } else if (inDepth == 0) {
             status.setText("暂无可见同学");
+        } else if (visible.isEmpty()) {
+            status.setText("当前条件没有匹配 · 共 " + inDepth + " 位同学，换个条件即可");
         } else if (visible.size() == inDepth) {
             status.setText(inDepth + " 位同学");
         } else {

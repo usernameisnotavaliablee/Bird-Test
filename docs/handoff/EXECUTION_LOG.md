@@ -195,3 +195,42 @@
 - 模拟器交互仍不可用（记录事实，别再绕）：非 root 直起后应用约 1.3 s 自行 `System.exit(0)`（`Load SignatureKiller library failed` + 环境判定），root 下约 9 s 后自行退出；`input tap` 无论哪种模式都打不进去，所以胶囊点击只能靠上面的机制证据 + 注入条件验证，真机才做得了点击验收。
 - 验证：`CourseNetwork smoke checks passed`；`patch/build_probe.sh` 重编；装包后 demo 截图与日志如上。
 - 产物：`patch/out/qx-454-probe-roster.apk`，74,241,173 字节，SHA-256 `7d8bca2c9c4db9721d18adefef7716089f9dd7d206564872e7d37ef11cb249b4`；`classes7.dex` 138,452 字节。
+
+## 2026-12-11 01:00 +0800 · 装机前自审：三路只读审查 + 按结论返修
+
+- 触发：用户要求在他实机测试前自己先审一遍 bug 与体验问题；指定可用信息办🍑 的 SWE2.1 当子代理（实测该模型经 workflow/subagent 返回 null 不可用，改用主代理 deepseek-flash 跑三路并行只读审查）。
+- 审查分工：① 功能正确性/稳定性；② 真实手机 UX（含按 1080x2340 截图做像素级几何测算）；③ 补丁侵入性与上线风险。三路都未改文件，结论按 blocker/major/minor 给出 文件:行号 + 触发条件 + 后果 + 改法。
+- 审查确认「没问题」的部分（省得再查）：BFS 引擎在空名单/重复 id/自环/超深链下安全；所有集合只在主线程读写、worker 拿的是深拷贝快照，无竞态；`getIdentifier`/JSON 解析全有 null 与 try 兜底，无崩溃路径；`release()` 能停掉本 Handler 全部延时与遍历线程；`onActivityResumed` 有 tag 判重不会重复挂载；`t9.g.a` 六参顺序与真实 BkUtil/原版调用一致；stub 与真 dex 的方法/字段签名全部对得上；未使用 minSdk 21 以上 API。
+
+### 按审查结论修掉的（本次改动）
+
+1. **面板压住原版条件区（blocker）**：高度不再用整屏 45% 写死。改为在 `applyPanelHeight` 里按「原版「查 找」底边以下的剩余空间」与 45% 取小值，监听 container 布局变化重算；剩余空间 <120dp 时自动收起到标题栏，空间恢复（≥220dp）自动展开。实测 1080x2340：面板顶 y≈1362，按钮底 y≈1225，不再遮挡。
+2. **面板压住年级滚轮（blocker）**：不再挂到 `android.R.id.content`，改挂到原版根 FrameLayout 的 `picker_rel` **之前**（`container.addView(panel, 1, lp)`），滚轮与「确定」的 z-order 回到面板之上；取不到结构时回退到 content。
+3. **条件只在首次读取时定型（blocker）**：`applyConditions` 把 `anyXb/anyZy/anyJg/anyNj` final 进 RowFilter，名单后到就永久失效。现在记住 `lastConditions`，一层名单落库与每层扩展完成后 `refreshFilter()` 重建过滤器。
+4. **改条件顺带点火网络扩展（major）**：`applyConditions` 里删掉 `maybeExpandToDepth`；扩展只由滑块与层完成回调触发。加载中也不再用条件摘要盖掉「正在核验 3/20」这类进度。
+5. **加载中拖滑块被静默丢弃（major）**：`pendingDepthTarget` 的赋值移到 `loading` 守卫之前，跑动中拖到 6 步会在当前跳结束后续跑，滑块与数据不再对不上。
+6. **每层只查前 20 人却宣称「第 N 层完成」（major）**：frontier 超过单次上限时标 `partial`，不推进 `loadedDepth`，下一轮从同层接着查（`checkedPeople` 自然排除已查的），直到真正见底；摘要写「本层人数超过单次上限，正在分批继续」。
+7. **48 门上限静默丢课（major）**：新增 `cappedCourses` 计数，摘要明写「N 门课超上限未拉取（关系网不完整）」。
+8. **抢宿主监听（major）**：条件监听从「给胶囊挂 OnTouchListener + 输入框挂 TextWatcher」改为 **500ms 轮询 `readConditions()` 比对**，不再顶掉原版自己的监听；`getIdentifier` 结果做 id 缓存，轮询代价可忽略。年级滚轮改为结构修正后不再需要收起面板的 hack，相关代码删除。
+9. **「查 找」触摸兜底注释与事实不符（major）**：disabled 的 View 根本不会咨询 `OnTouchListener`，原注释与「兜底」说法是错的。现在注释写明它只对可点状态有效，并把触摸接管改为**吞掉事件**（DOWN/UP 返回 true），避免原版监听再发一轮返回 200 空包的旧请求；`performClick()` 自检仍保留但注明是合成点击。
+10. **胶囊选中态判定可能整体失效（major）**：`selectedPill` 增加第三层兜底——比对子 TextView 的 `getCurrentTextColor()`（选中白字/未选中 #333），与背景 ConstantState 判定组合成 `oddOneOut`。
+11. **身份选「教师」文案自相矛盾（major）**：改为「已筛 身份 教师 · … · 关系网只含同班学生」，不再谎称「未生效（名单不含）」。
+12. **缺字段被静默排除（major）**：`describe` 增加「N 人缺该字段已排除」；`personMeta` 改为「新值非空才覆盖」，不同名单接口的字段完整度互补。
+13. **主线程 IO（major，缓解）**：首屏加载从构造函数（`onActivityResumed` 那一帧）改为 `post()` 延后一帧；`collectCachedOwnCourses` 仍在主线程，残留卡顿已记入未做项。
+14. **token 失效后 loading 永久 true（minor）**：新增 `abandonRun(token)`，只有当前链才复位 `loading`。
+15. **空名单空态永远不命中（minor）**：`postBatch` 结束时把 `worker` 置空，「暂无同班关系数据」这条空态恢复可达。
+16. **零匹配无提示（minor）**：状态行改为「当前条件没有匹配 · 共 N 位同学，换个条件即可」。
+17. **文案残留**：删掉已移除功能「点「扩展层」查授权二层」「或点「刷新」」；扩展失败提示从「授权二层」改为「继续扩展关系网」；累计口径改为「累计授权 N 人，未能核验 N 人」。
+18. **骨架高度/裁字/导航条**：收起高度取标题栏实测高度（大字体不再裁字）；摘要限 2 行；面板补导航条高度的底部内边距（实测三键导航不再压住最后一行）；扩展后恢复列表滚动位置。
+19. **隐私日志**：条件原文（姓名/专业/籍贯）与胶囊探针日志收进 `DEBUG_LOG=false`，release 不再每 500ms 打一条含 PII 的 logcat。
+
+### 验证（模拟器，非 root，Android 11 google_apis_playstore）
+
+- 复建 AVD（原 AVD 已不存在），装 debug-export 变体直起页面：`mita original search hooked` → 自点日志 `mita original search -> network` 正常。
+- 条件筛选（demo 数据 4 人）实测：`gender=女` → 摘要「已筛 性别 女 · 深度 1 步」、状态「匹配 2 / 4 位同学」；`major=软件` → 匹配 2/4；`identity=教师` → 「已筛 身份 教师 · 关系网只含同班学生」+「当前条件没有匹配」；`name=zzz` → 同样零匹配提示。
+- 几何实测（uiautomator bounds）：原版「查 找」[55,1115][1025,1225]，面板标题栏顶 y=1362，不再遮挡；面板底补 220px 导航条内边距后最后一行不再被三键导航压住。
+- 「收起/展开」真点击有效（收起后标题栏只剩「展开」）。
+- **无法在模拟器验证的**：原版六个条件的真实读取。该页在未登录态下把姓名框/胶囊/「查 找」全部置 `enabled=false`（uiautomator 实测），`input text` 与点击都不会改变宿主状态，因此 `selectedPill` 三种判定与「查 找」真实点击链路要等真机登录后看 `Log.d` 探针（需把 `DEBUG_LOG` 临时打开）。
+- 产物：`patch/out/qx-454-probe-roster.apk`，74,245,269 字节，SHA-256 `6561876e3be2bd5b29edce5b6c27f388b6a0cd9b098c53feba697897f3ecb8f4`，`classes7.dex` 143,552 字节；已核对产物 `MitaNew2Activity exported=false`（调试用的 `QX_DEBUG_EXPORT=1` 只用于模拟器直起，未进入该产物）。
+- 截图：`patch/out/evidence/mita-panel-final-20261211.png`（面板不再遮按钮、导航条内边距生效、行文字深色）。
+- 仍未做：真实账号下的第 1 层名单/多层扩展；`collectCachedOwnCourses` 主线程 IO；姓名框 `IME_ACTION_SEARCH` 是否与宿主 editor action 冲突（真机看是否有副作用）。

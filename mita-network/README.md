@@ -23,3 +23,9 @@ bash mita-network/build.sh "$ANDROID_HOME/platforms/android-35/android.jar" /tmp
 原因：原版「按条件查找」自 2026-11-20 起服务端返回 HTTP 200 零字节包体，客户端 `callbackError` 又是空实现，只会转圈。面板把「按 uuid 取人」链路（`getKb&step=skbjmc` / `getSettings&step=getMITA` / `judgeBlackList`）搬回这一页，让查找重新有结果。原版条件里只有姓名落到本地筛选：`PersonMeta` 只有 `xm/bjmc/xb`，专业/籍贯/入学年级/身份要逐人多发请求，当前不做。
 
 `qx.MitaNetworkActivity` 只剩兜底外壳（原版页打不开时用）。`MitaNetworkView` 仍是可独立复用的组件：宿主提供登录者 ID、本人教学班 ID 与授权快照，调用 `bind` 即可。
+
+## 面板几何与自检开关
+
+- 高度不写死 45%：`qx.ProbeHook.applyPanelHeight` 按「原版「查 找」按钮底边以下的剩余空间」与内容区 45% 取小值，随容器布局变化重算；剩余 <120dp 时自动收起到标题栏，≥220dp 自动展开（键盘弹出/收起就是这条在起作用）。面板挂在原版根 `FrameLayout` 的 `picker_rel` 之前，`入学年级`滚轮不会被盖住；底部补一条导航条高度的内边距，三键导航不压最后一行。
+- 条件监听是 500ms **轮询** `readConditions()` 比对，不用 `setOnTouchListener`/`addTextChangedListener`：那些 setter 会顶掉原版自己的监听。条件原文与胶囊探针只写在 `DEBUG_LOG=true` 时，release 不打 PII。
+- 自检开关（只认宿主 Intent extra，Activity 未导出，正常启动不会带）：`--ez qx_demo true` 塞 4 个假人数据（跳过网络，且暂停条件轮询）、`--es qx_demo_conditions "gender=女"` 注入条件、`--ez qx_selftest true` 1.2s 后自点「查 找」。构建侧另有 `QX_DEBUG_EXPORT=1` 临时把该页置 exported，只用于非 root 模拟器直起；默认产物已核对 `exported=false`。

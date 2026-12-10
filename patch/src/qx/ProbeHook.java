@@ -124,21 +124,148 @@ public class ProbeHook implements Application.ActivityLifecycleCallbacks {
         if (content == null || content.findViewWithTag(NETWORK_VIEW_TAG) != null) {
             return;
         }
+        MitaNetworkPanel panel;
         try {
-            MitaNetworkPanel panel = new MitaNetworkPanel(a);
+            panel = new MitaNetworkPanel(a);
             panel.setTag(NETWORK_VIEW_TAG);
-            int height = a.getResources().getDisplayMetrics().heightPixels * 45 / 100;
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, height);
-            lp.gravity = Gravity.BOTTOM;
-            content.addView(panel, lp);
-            hookOriginalSearchButton(a, panel);
-            panel.watchOriginalConditions();
-            Log.i(TAG, "mita panel embedded into " + a.getClass().getSimpleName());
+        } catch (Throwable t) {
+            Log.e(TAG, "mita panel create failed", t);
+            return;
+        }
+        final FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                a.getResources().getDisplayMetrics().heightPixels * 45 / 100);
+        lp.gravity = Gravity.BOTTOM;
+        // 挂到原版根 FrameLayout 的 picker_rel **之前**：年级滚轮是同一父容器的兄弟节点，
+        // 挂在 content 里会被面板压住，滚轮和「确定」都点不到。
+        ViewGroup container = content;
+        try {
+            View hostRoot = findById(a, "activity_mita_new2");
+            if (hostRoot != null && hostRoot.getParent() instanceof FrameLayout) {
+                container = (ViewGroup) hostRoot.getParent();
+                container.addView(panel, 1, lp);
+            } else {
+                content.addView(panel, lp);
+            }
         } catch (Throwable t) {
             Log.e(TAG, "mita panel embed failed", t);
+            return;
+        }
+        // 条件监听先挂：它挂了也不影响后面的按钮接管，反之亦然
+        try {
+            panel.watchOriginalConditions();
+        } catch (Throwable t) {
+            Log.e(TAG, "mita conditions watch failed", t);
+        }
+        try {
+            hookOriginalSearchButton(a, panel);
+        } catch (Throwable t) {
+            Log.e(TAG, "mita search hook failed", t);
+        }
+        // 三键导航条会压在面板最后一行上：给面板补一层底部内边距，让列表停在导航条上方
+        int navBar = navBarHeight(a);
+        if (navBar > 0) {
+            panel.setPadding(0, 0, 0, navBar);
+        }
+        fitPanelToForm(a, container, panel, lp);
+        Log.i(TAG, "mita panel embedded into " + a.getClass().getSimpleName());
+    }
+
+    /**
+     * 面板高度：不能盖住原版「查 找」那一行。整屏 45% 在小屏/分屏上会把按钮压掉，
+     * 所以按「内容区下方剩余空间」取小值；键盘弹出导致空间不足时先自动收起到标题栏。
+     */
+    private static int navBarHeight(Activity a) {
+        try {
+            int id = a.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+            return id == 0 ? 0 : a.getResources().getDimensionPixelSize(id);
+        } catch (Throwable t) {
+            return 0;
         }
     }
+
+    private static void fitPanelToForm(final Activity a, final ViewGroup content,
+                                       final MitaNetworkPanel panel,
+                                       final FrameLayout.LayoutParams lp) {
+        try {
+            content.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override
+                public void onLayoutChange(View v, int l, int t, int r, int b,
+                                           int ol, int ot, int or, int ob) {
+                    applyPanelHeight(a, content, panel, lp);
+                }
+            });
+            content.post(new Runnable() {
+                @Override
+                public void run() {
+                    applyPanelHeight(a, content, panel, lp);
+                }
+            });
+        } catch (Throwable t) {
+            Log.e(TAG, "mita panel fit failed", t);
+        }
+    }
+
+    private static void applyPanelHeight(Activity a, ViewGroup content,
+                                         MitaNetworkPanel panel, FrameLayout.LayoutParams lp) {
+        int contentHeight = content.getHeight();
+        if (contentHeight <= 0) return;
+        if (autoCollapsed == panel && !panel.isCollapsed()) {
+            autoCollapsed = null;
+        }
+        if (panel.isCollapsed()) {
+            // 用户自己收起的不管；键盘弹出时收起的，等空间够了再展开
+            if (autoCollapsed == panel) {
+                int room = availableBelowForm(a, content);
+                if (room >= dp(a, 220)) {
+                    autoCollapsed = null;
+                    panel.setCollapsed(false);
+                }
+            }
+            return;
+        }
+        int room = availableBelowForm(a, content);
+        int cap = contentHeight * 45 / 100;
+        int height;
+        if (room >= dp(a, 200)) {
+            height = Math.min(cap, room);
+        } else if (room >= dp(a, 120)) {
+            height = room;
+        } else {
+            autoCollapsed = panel;
+            panel.setCollapsed(true);
+            return;
+        }
+        if (lp.height != height) {
+            lp.height = height;
+            panel.setLayoutParams(lp);
+        }
+    }
+
+    /** 原版「查 找」按钮底边以下还剩多少像素；找不到按钮时退回整屏 45%。 */
+    private static int availableBelowForm(Activity a, ViewGroup content) {
+        View btn = findById(a, "activity_mita_text_cz");
+        if (btn == null) {
+            return a.getResources().getDisplayMetrics().heightPixels * 45 / 100;
+        }
+        int[] origin = new int[2];
+        int[] target = new int[2];
+        content.getLocationOnScreen(origin);
+        btn.getLocationOnScreen(target);
+        int bottom = target[1] - origin[1] + btn.getHeight();
+        return content.getHeight() - bottom - dp(a, 8);
+    }
+
+    private static View findById(Activity a, String idName) {
+        try {
+            int id = a.getResources().getIdentifier(idName, "id", a.getPackageName());
+            return id == 0 ? null : a.findViewById(id);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static MitaNetworkPanel autoCollapsed;
 
     /** 原版「查 找」(activity_mita_text_cz) 改走关系网；原接口自 2026-11-20 起返 200 空包体。 */
     private static long lastSearchFire;
@@ -173,14 +300,27 @@ public class ProbeHook implements Application.ActivityLifecycleCallbacks {
                     fire.run();
                 }
             };
-            // 点击监听可能被宿主重设，触摸监听兜一层：命中按钮照样触发（返回 false 不吞事件）
+            // 宿主可能在 2s 后再设回自己的监听，触摸兜一层。
+            // 注意：disabled 的 View 根本不会咨询 OnTouchListener，所以这里只对「能点的按钮」有效；
+            // 接管期间直接吞掉事件，避免原版监听再发一轮返回 200 空包的旧请求。
             final View.OnTouchListener touch = new View.OnTouchListener() {
                 @Override
                 public boolean onTouch(View v, MotionEvent e) {
-                    if (e.getActionMasked() == MotionEvent.ACTION_UP) {
-                        fire.run();
+                    if (!v.isEnabled()) return false;
+                    switch (e.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN:
+                            v.setPressed(true);
+                            return true;
+                        case MotionEvent.ACTION_UP:
+                            v.setPressed(false);
+                            fire.run();
+                            return true;
+                        case MotionEvent.ACTION_CANCEL:
+                            v.setPressed(false);
+                            return true;
+                        default:
+                            return true;
                     }
-                    return false;
                 }
             };
             Runnable rehook = new Runnable() {
@@ -220,7 +360,6 @@ public class ProbeHook implements Application.ActivityLifecycleCallbacks {
             View v = a.findViewById(id);
             if (!(v instanceof EditText)) return;
             EditText name = (EditText) v;
-            name.setSingleLine(true);
             name.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
             name.setOnEditorActionListener(new TextView.OnEditorActionListener() {
                 @Override

@@ -59,6 +59,8 @@ import t9.m;
 public class MitaNetworkPanel extends LinearLayout {
     private final Activity host;
     private static final String TAG = "qx";
+    /** 条件原文含姓名/专业/籍贯，别往 release 的 logcat 里写。 */
+    private static final boolean DEBUG_LOG = false;
     private static final long LAYER1_STEP_DELAY_MS = 280L;
     private static final long LAYER2_STEP_DELAY_MS = 480L;
     private static final long REQUEST_TIMEOUT_MS = 20000L;
@@ -69,6 +71,7 @@ public class MitaNetworkPanel extends LinearLayout {
     private final Handler main = new Handler(Looper.getMainLooper());
     private TextView summaryView;
     private TextView collapseButton;
+    private View headerView;
     private int expandedHeight;
     private MitaNetworkView networkView;
 
@@ -91,6 +94,13 @@ public class MitaNetworkPanel extends LinearLayout {
     private int skippedPrivacyTotal = 0;
     private int failedRosterCount = 0;
     private boolean loading = false;
+    /** 最近一次读到的原版条件，名单变化后用它重建过滤器。 */
+    private Conditions lastConditions;
+    private final Map<String, Integer> idCache = new HashMap<String, Integer>();
+    /** 演示/自检模式：跳轮询，否则注入的条件会被原版空条件立刻覆盖。 */
+    private boolean demoMode;
+    /** 因为 48 门上限被跳过的课程数，摘要里如实说明关系网不完整。 */
+    private int cappedCourses = 0;
     private boolean destroyed = false;
     private int activeToken = 0;
 
@@ -123,8 +133,8 @@ public class MitaNetworkPanel extends LinearLayout {
         String hometown = "";
         String grade = "";
 
-        boolean isEmpty() {
-            return name.isEmpty() && major.isEmpty() && hometown.isEmpty() && grade.isEmpty();
+        String describeKey() {
+            return name + "|" + identity + "|" + gender + "|" + major + "|" + hometown + "|" + grade;
         }
     }
 
@@ -135,11 +145,20 @@ public class MitaNetworkPanel extends LinearLayout {
         setOrientation(VERTICAL);
         setBackgroundColor(Color.WHITE);
         buildUi();
-        if (host.getIntent() != null && host.getIntent().getBooleanExtra("qx_demo", false)) {
-            seedDemoRows();
-        } else {
-            startLayer1Load();
-        }
+        final boolean demo = host.getIntent() != null
+                && host.getIntent().getBooleanExtra("qx_demo", false);
+        // 延后一帧：构造发生在 onActivityResumed 里，别把 SharedPreferences/缓存文件 IO 压在主线程那一帧
+        post(new Runnable() {
+            @Override
+            public void run() {
+                if (destroyed) return;
+                if (demo) {
+                    seedDemoRows();
+                } else {
+                    startLayer1Load();
+                }
+            }
+        });
     }
 
     /** 自检用：`--es qx_demo_conditions "name=李,gender=女,major=软件"`。 */
@@ -162,6 +181,7 @@ public class MitaNetworkPanel extends LinearLayout {
 
     /** 本地可视化自检（宿主 intent 带 --ez qx_demo true）：不联网，塞几行假人验证配色与筛选。 */
     private void seedDemoRows() {
+        demoMode = true;
         loadedDepth = 1;
         String[][] people = {
                 {"demo-1", "张三", "计科2301", "男", "计算机科学与技术", "河南开封", "2023级"},
@@ -223,11 +243,14 @@ public class MitaNetworkPanel extends LinearLayout {
         });
         header.addView(collapseButton);
 
+        headerView = header;
         root.addView(header);
 
         summaryView = new TextView(host);
         summaryView.setTextSize(12f);
         summaryView.setTextColor(Color.parseColor("#4A5568"));
+        summaryView.setMaxLines(2);
+        summaryView.setEllipsize(TextUtils.TruncateAt.END);
         summaryView.setBackgroundColor(Color.parseColor("#FAFAFC"));
         summaryView.setPadding(pad, dp(6), pad, dp(6));
         summaryView.setText("正在读取当前登录态与本人课表…");
@@ -273,11 +296,9 @@ public class MitaNetworkPanel extends LinearLayout {
     }
 
     private void applyConditions(Conditions cond) {
+        lastConditions = cond;
         int target = Math.min(MAX_EXPANSION_DEPTH, Math.max(1, networkView.getSelectedDepth()));
-        pendingDepthTarget = target;
-        if (target > loadedDepth && loadedDepth >= 1) {
-            maybeExpandToDepth(target);
-        }
+        // 改条件只是看已挖到的名单，不点火扩展：逐层扩展要按人发请求，只能由滑块/「查 找」触发
         boolean anyXb = false;
         boolean anyZy = false;
         boolean anyJg = false;
@@ -289,13 +310,25 @@ public class MitaNetworkPanel extends LinearLayout {
             anyNj = anyNj || !isBlank(m.rxnj);
         }
         networkView.setRowFilter(buildFilter(cond, anyXb, anyZy, anyJg, anyNj));
-        Log.i(TAG, "mita conditions name=" + cond.name + " identity=" + cond.identity
-                + " gender=" + cond.gender + " major=" + cond.major
-                + " hometown=" + cond.hometown + " grade=" + cond.grade
-                + " fields xb=" + anyXb + " zy=" + anyZy + " jg=" + anyJg + " rxnj=" + anyNj);
-        // 没数据时保留引擎自己的状态行（未登录 / 离线 / 学期失败），别拿空话盖掉
-        if (loadedDepth >= 1) {
+        if (DEBUG_LOG) {
+            Log.d(TAG, "mita conditions name=" + cond.name + " identity=" + cond.identity
+                    + " gender=" + cond.gender + " major=" + cond.major
+                    + " hometown=" + cond.hometown + " grade=" + cond.grade
+                    + " fields xb=" + anyXb + " zy=" + anyZy + " jg=" + anyJg + " rxnj=" + anyNj);
+        }
+        // 加载中别把「正在核验 3/20：张三」换成条件摘要；没数据时也别盖掉引擎的失败原因
+        if (loadedDepth >= 1 && !loading) {
             summaryView.setText(describe(cond, target, anyXb, anyZy, anyJg, anyNj));
+        }
+    }
+
+    /**
+     * 名单是后到的：applyConditions 算「名单里有没有这个字段」时 personMeta 可能还是空的，
+     * 所以名单落库后要用同一份条件重建一次过滤器，否则性别/专业等条件会永久失效。
+     */
+    private void refreshFilter() {
+        if (lastConditions != null) {
+            applyConditions(lastConditions);
         }
     }
 
@@ -311,17 +344,26 @@ public class MitaNetworkPanel extends LinearLayout {
         String identity = selectedPill(new String[]{"activity_mita_layout_stu",
                 "activity_mita_layout_tea"}, new String[]{"学生", "教师"});
         c.identity = isBlank(identity) ? "学生" : identity;
-        Log.i(TAG, "mita pills " + pillState("activity_mita_layout_stu")
+        if (DEBUG_LOG) {
+            Log.d(TAG, "mita pills " + pillState("activity_mita_layout_stu")
                 + " " + pillState("activity_mita_layout_tea")
                 + " " + pillState("activity_mita_layout_bx")
                 + " " + pillState("activity_mita_layout_nv")
                 + " " + pillState("activity_mita_layout_nan"));
+        }
         return c;
     }
 
     private View find(String idName) {
         try {
-            int id = getResources().getIdentifier(idName, "id", host.getPackageName());
+            Integer cached = idCache.get(idName);
+            int id;
+            if (cached != null) {
+                id = cached;
+            } else {
+                id = getResources().getIdentifier(idName, "id", host.getPackageName());
+                idCache.put(idName, id);
+            }
             return id == 0 ? null : host.findViewById(id);
         } catch (Throwable t) {
             return null;
@@ -342,28 +384,33 @@ public class MitaNetworkPanel extends LinearLayout {
     }
 
     /**
-     * 哪一档被选中：优先 setSelected/setActivated（选择器 drawable 的常规写法），
-     * 没有状态位时退回比对背景 drawable 的 ConstantState 找「异类」。
+     * 哪一档被选中。宿主有三种可能写法，按代价从低到高试：
+     * ① setSelected/setActivated；② 换背景 drawable（本包实测就是这种）；
+     * ③ 只改文字颜色。任一层判出「唯一异类」即返回，判不出就返回空串（= 不加这个条件）。
      */
     private String selectedPill(String[] idNames, String[] labels) {
         View[] views = new View[idNames.length];
         for (int i = 0; i < idNames.length; i++) {
             views[i] = find(idNames[i]);
-            if (views[i] != null && (views[i].isSelected() || views[i].isActivated())) {
+            if (views[i] == null) return "";
+            if (views[i].isSelected() || views[i].isActivated()) {
                 return labels[i];
             }
         }
-        Object[] states = new Object[views.length];
-        for (int i = 0; i < views.length; i++) {
-            if (views[i] == null) return "";
-            android.graphics.drawable.Drawable bg = views[i].getBackground();
-            states[i] = bg == null ? null : bg.getConstantState();
-        }
+        String byBackground = oddOneOut(backgroundKey(views));
+        if (!byBackground.isEmpty()) return labels[Integer.parseInt(byBackground)];
+        String byText = oddOneOut(textColorKey(views));
+        if (!byText.isEmpty()) return labels[Integer.parseInt(byText)];
+        return "";
+    }
+
+    /** 返回唯一异类的下标（字符串形式），没有或有多于一个异类时返回空串。 */
+    private static String oddOneOut(Object[] keys) {
         int odd = -1;
-        for (int i = 0; i < states.length; i++) {
+        for (int i = 0; i < keys.length; i++) {
             boolean unique = true;
-            for (int j = 0; j < states.length; j++) {
-                if (i != j && sameState(states[i], states[j])) {
+            for (int j = 0; j < keys.length; j++) {
+                if (i != j && sameState(keys[i], keys[j])) {
                     unique = false;
                     break;
                 }
@@ -373,7 +420,39 @@ public class MitaNetworkPanel extends LinearLayout {
                 odd = i;
             }
         }
-        return odd < 0 ? "" : labels[odd];
+        return odd < 0 ? "" : String.valueOf(odd);
+    }
+
+    private Object[] backgroundKey(View[] views) {
+        Object[] keys = new Object[views.length];
+        for (int i = 0; i < views.length; i++) {
+            android.graphics.drawable.Drawable bg = views[i].getBackground();
+            keys[i] = bg == null ? null : bg.getConstantState();
+        }
+        return keys;
+    }
+
+    /** 选中档常把文字刷成白色，未选中是 #333333；把所有子 TextView 的颜色拼成一个键。 */
+    private Object[] textColorKey(View[] views) {
+        Object[] keys = new Object[views.length];
+        for (int i = 0; i < views.length; i++) {
+            StringBuilder sb = new StringBuilder();
+            collectTextColors(views[i], sb);
+            keys[i] = sb.toString();
+        }
+        return keys;
+    }
+
+    private void collectTextColors(View v, StringBuilder sb) {
+        if (v instanceof TextView) {
+            sb.append(((TextView) v).getCurrentTextColor()).append(',');
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) v;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectTextColors(group.getChildAt(i), sb);
+            }
+        }
     }
 
     /** 探针：打印胶囊的选中态与背景 ConstantState，确认宿主用哪种方式表达选中。 */
@@ -437,13 +516,40 @@ public class MitaNetworkPanel extends LinearLayout {
         if (!isBlank(c.gender) && !"不限".equals(c.gender)) {
             join(anyXb ? used : ignored, "性别 " + c.gender);
         }
-        if ("教师".equals(c.identity)) join(ignored, "身份 教师");
+        // 关系网只由同班学生构成，选教师必然 0 人；明说是空而不是筛坏
+        boolean teacher = "教师".equals(c.identity);
+        if (teacher) join(used, "身份 教师");
         if (!isBlank(c.major)) join(anyZy ? used : ignored, "专业 " + c.major);
         if (!isBlank(c.hometown)) join(anyJg ? used : ignored, "籍贯 " + c.hometown);
         if (!isBlank(c.grade)) join(anyNj ? used : ignored, "年级 " + c.grade);
         String head = used.length() == 0 ? "未加条件" : "已筛 " + used;
-        String tail = ignored.length() == 0 ? "" : " · 未生效 " + ignored + "（名单不含）";
+        String tail = ignored.length() == 0 ? "" : " · 未生效 " + ignored + "（名单不含该字段）";
+        if (teacher) tail += " · 关系网只含同班学生";
+        int missing = countMissingField(c, anyXb, anyZy, anyJg, anyNj);
+        if (missing > 0) tail += " · " + missing + " 人缺该字段已排除";
         return head + " · 深度 " + target + " 步" + tail;
+    }
+
+    /** 当前条件下因为「名单里没有这个字段」而被排除的人数，说清楚免得像 bug。 */
+    private int countMissingField(Conditions c, boolean anyXb, boolean anyZy,
+                                  boolean anyJg, boolean anyNj) {
+        boolean byGender = anyXb && !isBlank(c.gender) && !"不限".equals(c.gender);
+        boolean byMajor = anyZy && !isBlank(c.major);
+        boolean byHome = anyJg && !isBlank(c.hometown);
+        boolean byGrade = anyNj && !isBlank(c.grade);
+        if (!(byGender || byMajor || byHome || byGrade)) return 0;
+        int missing = 0;
+        for (PersonMeta m : personMeta.values()) {
+            if ((byGender && isBlank(m.xb)) || (byMajor && isBlank(m.zy))
+                    || (byHome && isBlank(m.jg)) || (byGrade && isBlank(m.rxnj))) {
+                missing++;
+            }
+        }
+        return missing;
+    }
+
+    private static String pick(String oldValue, String newValue) {
+        return isBlank(newValue) ? oldValue : newValue;
     }
 
     private static void join(StringBuilder sb, String item) {
@@ -451,73 +557,55 @@ public class MitaNetworkPanel extends LinearLayout {
         sb.append(item);
     }
 
-    private final Runnable conditionsChanged = new Runnable() {
+    private final Runnable pollConditions = new Runnable() {
         @Override
         public void run() {
-            applyOriginalQuery();
+            if (destroyed) return;
+            if (demoMode) {
+                main.postDelayed(this, 1000);
+                return;
+            }
+            Conditions now = readConditions();
+            if (lastConditions == null || !now.describeKey().equals(lastConditions.describeKey())) {
+                applyConditions(now);
+            }
+            main.postDelayed(this, 500);
         }
     };
 
-    /** 原版条件一改就重筛：那个「查 找」在条件不全时是 enabled=false，不能当唯一入口。 */
+    /**
+     * 条件监听用轮询，不去抢宿主视图的 OnTouchListener/TextWatcher：
+     * 那些 setter 会顶掉原版自己的监听，胶囊点击可能就废了。500ms 读一次几个 TextView 的代价可以忽略。
+     */
     public void watchOriginalConditions() {
-        String[] pills = {"activity_mita_layout_stu", "activity_mita_layout_tea",
-                "activity_mita_layout_bx", "activity_mita_layout_nv", "activity_mita_layout_nan"};
-        final View.OnTouchListener watch = new View.OnTouchListener() {
-            @Override
-            public boolean onTouch(View view, android.view.MotionEvent e) {
-                if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
-                    main.removeCallbacks(conditionsChanged);
-                    main.postDelayed(conditionsChanged, 150);
-                }
-                return false;
-            }
-        };
-        for (String idName : pills) {
-            // 可点的往往是胶囊内层，外层只是包了个背景，两层都挂（返回 false 不影响宿主点击）
-            attachTouch(find(idName), watch, 0);
-        }
-        String[] fields = {"activity_mita_edit_xm", "activity_mita_edit_zy", "activity_mita_edit_jg"};
-        for (String idName : fields) {
-            View v = find(idName);
-            if (!(v instanceof EditText)) continue;
-            ((EditText) v).addTextChangedListener(new TextWatcher() {
-                @Override
-                public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-                }
-
-                @Override
-                public void onTextChanged(CharSequence s, int start, int before, int count) {
-                }
-
-                @Override
-                public void afterTextChanged(Editable s) {
-                    main.removeCallbacks(conditionsChanged);
-                    main.postDelayed(conditionsChanged, 400);
-                }
-            });
-        }
-    }
-
-    private void attachTouch(View v, View.OnTouchListener watch, int depth) {
-        if (v == null || depth > 2) return;
-        v.setOnTouchListener(watch);
-        if (!(v instanceof ViewGroup)) return;
-        ViewGroup group = (ViewGroup) v;
-        for (int i = 0; i < group.getChildCount(); i++) {
-            attachTouch(group.getChildAt(i), watch, depth + 1);
-        }
+        main.removeCallbacks(pollConditions);
+        main.postDelayed(pollConditions, 500);
     }
 
     /** 收起只留标题栏，方便回到原版页面上半部的查找条件。 */
     private void toggleCollapsed() {
+        setCollapsed(!isCollapsed());
+    }
+
+    public boolean isCollapsed() {
+        ViewGroup.LayoutParams lp = getLayoutParams();
+        return lp != null && lp.height > 0 && lp.height <= collapsedHeight();
+    }
+
+    /** 收起只留标题栏；高度取标题栏实测值，1.3 倍字体也裁不到字。 */
+    public void setCollapsed(boolean collapsed) {
         ViewGroup.LayoutParams lp = getLayoutParams();
         if (lp == null) return;
-        boolean collapsed = lp.height <= dp(60);
         lp.height = collapsed
-                ? (expandedHeight > 0 ? expandedHeight : dp(360))
-                : dp(46);
+                ? collapsedHeight()
+                : (expandedHeight > 0 ? expandedHeight : dp(360));
         setLayoutParams(lp);
-        collapseButton.setText(collapsed ? "收起" : "展开");
+        if (collapseButton != null) collapseButton.setText(collapsed ? "展开" : "收起");
+    }
+
+    private int collapsedHeight() {
+        int measured = headerView == null ? 0 : headerView.getMeasuredHeight();
+        return measured > 0 ? measured : dp(46);
     }
 
     /** 原版页是扁平的，别再塞一个灰色 Material 按钮进去。 */
@@ -565,6 +653,7 @@ public class MitaNetworkPanel extends LinearLayout {
         authorizedExpandedTotal = 0;
         skippedPrivacyTotal = 0;
         failedRosterCount = 0;
+        cappedCourses = 0;
         loading = false;
         if (networkView != null) {
             networkView.clear();
@@ -607,6 +696,13 @@ public class MitaNetworkPanel extends LinearLayout {
             return;
         }
         loadOwnCoursesAndLayer1(token);
+    }
+
+    /** 这条运行链已经作废：只有它自己还被当作当前链时才需要复位 loading，否则会覆盖新链。 */
+    private void abandonRun(int token) {
+        if (token == activeToken) {
+            setBusy(false);
+        }
     }
 
     private boolean isTokenActive(int token) {
@@ -692,7 +788,7 @@ public class MitaNetworkPanel extends LinearLayout {
         }
         if (!i0.c(host)) {
             setBusy(false);
-            summaryView.setText("无本地本人课表缓存且当前离线，请联网后在首页打开课表或点「刷新」");
+            summaryView.setText("无本地本人课表缓存且当前离线，请联网后在首页打开课表；面板会自动重试");
             return;
         }
         summaryView.setText("学期 " + activeSemester + "：正在拉取本人课表以提取教学班…");
@@ -792,6 +888,7 @@ public class MitaNetworkPanel extends LinearLayout {
                 if (!isTokenActive(token)) return;
                 loadedDepth = 1;
                 setBusy(false);
+                refreshFilter();
                 rebindNetworkView(Math.max(1, networkView.getSelectedDepth()));
                 updateLayer1Summary();
                 int desired = networkView.getSelectedDepth();
@@ -809,7 +906,7 @@ public class MitaNetworkPanel extends LinearLayout {
         int visible = countReachableUpTo(1);
         String suffix = failedRosterCount > 0 ? "（" + failedRosterCount + " 门失败）" : "";
         summaryView.setText("学期 " + activeSemester + " · 本人 " + ownCourseIds.size()
-                + " 门课 · 一层同班 " + visible + " 人" + suffix + " · 点同学看课表，点「扩展层」查授权二层");
+                + " 门课 · 一层同班 " + visible + " 人" + suffix + " · 点同学看课表，拖滑块查更深的关系");
     }
 
     private void fetchRosterQueue(final int token, final List<String> courseQueue, final int index,
@@ -821,6 +918,7 @@ public class MitaNetworkPanel extends LinearLayout {
         }
         final String skbj = courseQueue.get(index);
         if (sharedByCourse.containsKey(skbj) || (!isLayer1 && sharedByCourse.size() >= MAX_TOTAL_COURSES)) {
+            if (!isLayer1 && !sharedByCourse.containsKey(skbj)) cappedCourses++;
             fetchRosterQueue(token, courseQueue, index + 1, isLayer1, onDone);
             return;
         }
@@ -902,9 +1000,12 @@ public class MitaNetworkPanel extends LinearLayout {
             String zy = firstNonBlank(item, "zy", "zymc");
             String jg = firstNonBlank(item, "jg", "jgmc");
             String rxnj = firstNonBlank(item, "rxnj", "rxnjmc", "nj");
-            if (!personMeta.containsKey(id)) {
-                personMeta.put(id, new PersonMeta(id, xm, bjmc, xb, zy, jg, rxnj));
-            }
+            PersonMeta old = personMeta.get(id);
+            personMeta.put(id, old == null
+                    ? new PersonMeta(id, xm, bjmc, xb, zy, jg, rxnj)
+                    : new PersonMeta(id,
+                            pick(old.xm, xm), pick(old.bjmc, bjmc), pick(old.xb, xb),
+                            pick(old.zy, zy), pick(old.jg, jg), pick(old.rxnj, rxnj)));
             String display = isBlank(bjmc) ? xm : (xm + "（" + bjmc + "）");
             members.add(new CourseNetwork.Person(id, display));
         }
@@ -933,11 +1034,17 @@ public class MitaNetworkPanel extends LinearLayout {
     }
 
     private void maybeExpandToDepth(int targetDepth) {
-        if (loading || loadedDepth < 1 || loadedDepth >= MAX_EXPANSION_DEPTH) {
+        if (loadedDepth < 1 || loadedDepth >= MAX_EXPANSION_DEPTH) {
+            return;
+        }
+        // 先记住目标：正在跑的那一跳结束后 continuePendingExpansion 会接着跑，
+        // 否则跑动中拖滑块会被丢弃，滑块停在 4 步而数据只到 2 层。
+        pendingDepthTarget = Math.min(MAX_EXPANSION_DEPTH, Math.max(1, targetDepth));
+        if (loading) {
             return;
         }
         if (!i0.c(host)) {
-            Toast.makeText(host, "当前离线，无法扩展授权二层关系", Toast.LENGTH_SHORT).show();
+            Toast.makeText(host, "当前离线，无法继续扩展关系网", Toast.LENGTH_SHORT).show();
             return;
         }
         if (sharedByCourse.size() >= MAX_TOTAL_COURSES) {
@@ -945,7 +1052,6 @@ public class MitaNetworkPanel extends LinearLayout {
             return;
         }
         // One hop per run: the next layer only exists once this hop's rosters arrive.
-        pendingDepthTarget = Math.min(MAX_EXPANSION_DEPTH, Math.max(1, targetDepth));
         final int step = loadedDepth + 1;
         List<CourseNetwork.Person> frontier = collectFrontierPeople(loadedDepth);
         if (frontier.isEmpty()) {
@@ -955,13 +1061,14 @@ public class MitaNetworkPanel extends LinearLayout {
             continuePendingExpansion();
             return;
         }
-        final List<CourseNetwork.Person> capped = frontier.size() > MAX_PEOPLE_CHECKED_PER_RUN
+        final boolean partial = frontier.size() > MAX_PEOPLE_CHECKED_PER_RUN;
+        final List<CourseNetwork.Person> capped = partial
                 ? new ArrayList<CourseNetwork.Person>(frontier.subList(0, MAX_PEOPLE_CHECKED_PER_RUN))
                 : frontier;
         final int token = activeToken;
         setBusy(true);
         final ArrayDeque<String> discoveredCourses = new ArrayDeque<String>();
-        expandCandidateQueue(token, capped, 0, discoveredCourses, step);
+        expandCandidateQueue(token, capped, 0, discoveredCourses, step, partial);
     }
 
     private void continuePendingExpansion() {
@@ -1009,21 +1116,31 @@ public class MitaNetworkPanel extends LinearLayout {
 
     private void expandCandidateQueue(final int token, final List<CourseNetwork.Person> candidates,
                                       final int index, final ArrayDeque<String> discoveredCourses,
-                                      final int targetDepth) {
+                                      final int targetDepth, final boolean partial) {
         if (!isTokenActive(token)) return;
         if (index >= candidates.size() || sharedByCourse.size() + discoveredCourses.size() >= MAX_TOTAL_COURSES) {
             List<String> newCourses = new ArrayList<String>(discoveredCourses);
             fetchRosterQueue(token, newCourses, 0, false, new Runnable() {
                 @Override
                 public void run() {
-                    if (!isTokenActive(token)) return;
-                    loadedDepth = Math.max(loadedDepth, targetDepth);
+                    if (!isTokenActive(token)) {
+                        abandonRun(token);
+                        return;
+                    }
+                    if (!partial) loadedDepth = Math.max(loadedDepth, targetDepth);
                     setBusy(false);
+                    refreshFilter();
                     rebindNetworkView(networkView.getSelectedDepth());
                     int totalPeople = countReachableUpTo(loadedDepth);
-                    summaryView.setText("第 " + loadedDepth + " 层完成 · 授权展开 "
-                            + authorizedExpandedTotal + " 人，跳过未开觅Ta/受限 "
-                            + skippedPrivacyTotal + " 人 · 当前可见 " + totalPeople + " 人");
+                    String note = partial
+                            ? " · 本层人数超过单次上限，正在分批继续"
+                            : "";
+                    if (cappedCourses > 0) {
+                        note += " · " + cappedCourses + " 门课超上限未拉取（关系网不完整）";
+                    }
+                    summaryView.setText("第 " + loadedDepth + " 层完成 · 累计授权 " + authorizedExpandedTotal
+                            + " 人，未能核验 " + skippedPrivacyTotal + " 人 · 当前可见 "
+                            + totalPeople + " 人" + note);
                     continuePendingExpansion();
                 }
             });
@@ -1040,7 +1157,7 @@ public class MitaNetworkPanel extends LinearLayout {
                 main.postDelayed(new Runnable() {
                     @Override
                     public void run() {
-                        expandCandidateQueue(token, candidates, index + 1, discoveredCourses, targetDepth);
+                        expandCandidateQueue(token, candidates, index + 1, discoveredCourses, targetDepth, partial);
                     }
                 }, LAYER2_STEP_DELAY_MS);
             }
@@ -1317,7 +1434,17 @@ public class MitaNetworkPanel extends LinearLayout {
     }
 
     private void rebindNetworkView(int preferredDepth) {
+        final int scroll = networkView.getFirstVisiblePosition();
         networkView.bind(selfId, new ArrayList<String>(ownCourseIds), snapshotCopy(), preferredDepth);
+        if (scroll > 0) {
+            // 扩展一层后别把用户手滑到的位置顶回列表头
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    networkView.restoreScrollTo(scroll);
+                }
+            });
+        }
     }
 
     private static String shortId(String raw, String school) {
