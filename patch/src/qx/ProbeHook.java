@@ -168,6 +168,14 @@ public class ProbeHook implements Application.ActivityLifecycleCallbacks {
             panel.setPadding(0, 0, 0, navBar);
         }
         fitPanelToForm(a, container, panel, lp);
+        if (a.getIntent() != null && a.getIntent().getBooleanExtra("qx_reader_probe", false)) {
+            panel.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    panel.runReaderProbe();
+                }
+            }, 900);
+        }
         Log.i(TAG, "mita panel embedded into " + a.getClass().getSimpleName());
     }
 

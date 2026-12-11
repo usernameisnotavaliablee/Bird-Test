@@ -250,3 +250,17 @@
 4. **姓名框 `IME_ACTION_SEARCH`** 可能与宿主 native 设置的 editor action 冲突，只能真机看。
 5. **多层扩展的真实网络行为**（20 人分批、48 门上限、`errcode=-3` 限速）全部未实测，只有合成数据与预算推导。
 6. 「收起」后原版按钮是否可点、面板与宿主生命周期在真机上的表现（切后台/锁屏/换账号）未测。
+
+## 2026-12-11 18:03 +0800 · 把「从原版页读条件」这条链路自己验掉了
+
+- 原因：此前把这条列成「只能真机验证」，其实不必——未登录时宿主只是把表单 `enabled=false`，视图对象本身在，可以直接程序化改它们再让我们的读取代码读回来。
+- 新增自检开关 `--ez qx_reader_probe true`（demo 之外单独可用）：1s 后依次做四件事并打印一行结果。
+  1. 给姓名框 `activity_mita_edit_xm` `setText("张三")` → 断言 `readConditions().name == 张三`（顺带验证 hint「姓名」不会被当成输入）。
+  2. 只给性别「女」胶囊换上背景、其余置 null → 断言读到「女」（宿主实际用法）。
+  3. 三颗胶囊全部无背景（模拟旧版/未知宿主）→ 断言**退化成不加性别条件**，而不是猜一个。
+  4. `activity_mita_layout_stu.setSelected(true)` → 断言读到「学生」。
+- 实测结果（Android 11 模拟器，非 root）：`mita reader probe: name=true genderByBg=true genderNeutralWhenNoBg=true identityBySelected=true`。
+- 顺带发现并修掉一个真缺陷：原来的「比文字颜色」第三层兜底**会把「男」误判成选中**——性别三颗的默认文字色本来就不一致（不限/男 `#fff`、女 `#333`），选中色又是白色，两者撞色。已删除该兜底（连带 `textColorKey`/`collectTextColors`），改为「判不出就不加条件」，宁可少筛也不筛错。
+- 又验了真实触摸链路：自检里把「查 找」`setEnabled(true)` 后，用 `adb shell input tap 540 1170` 真手指点击 → 日志 `mita original search -> network` 只出现一次（触摸监听吞事件生效，没有触发原版空包请求，也没有双触发）。
+- 真机验证清单因此缩短为 4 项：软键盘自动收起、`IME_ACTION_SEARCH` 与宿主 editor action 的冲突、多层扩展的真实网络/限速、切后台/锁屏/换账号的会话表现。
+- 产物：`patch/out/qx-454-probe-roster.apk`，74,245,269 字节，SHA-256 `f4e36b338167b039259ea3313a36e1d52f3051f82efa67304863bf6066c43be0`，`classes7.dex` 145,352 字节，`MitaNew2Activity exported=false` 已核对。

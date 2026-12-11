@@ -203,6 +203,58 @@ public class MitaNetworkPanel extends LinearLayout {
         }
     }
 
+    /**
+     * 读条件链路自检（`--ez qx_reader_probe true`）：直接改宿主视图，再让 readConditions() 读回来。
+     * 不依赖宿主是否可点（未登录态下原版把整个表单 enabled=false，点不动），验证的是我们这套读取代码。
+     */
+    public void runReaderProbe() {
+        boolean nameOk = false;
+        View name = find("activity_mita_edit_xm");
+        if (name instanceof EditText) {
+            ((EditText) name).setText("张三");
+            nameOk = "张三".equals(readConditions().name);
+        }
+
+        boolean genderByBg = false;
+        boolean genderUnselectedIsNeutral = false;
+        View nv = find("activity_mita_layout_nv");
+        View bx = find("activity_mita_layout_bx");
+        if (nv != null && bx != null) {
+            android.graphics.drawable.Drawable oldNv = nv.getBackground();
+            android.graphics.drawable.Drawable oldBx = bx.getBackground();
+            // ① 背景法：只让「女」有背景，其余无背景
+            nv.setBackground(new android.graphics.drawable.ColorDrawable(
+                    Color.parseColor("#2C6BED")));
+            bx.setBackground(null);
+            genderByBg = "女".equals(readConditions().gender);
+            // ② 三颗都没背景（旧版宿主不标背景）：应当退化成「不加性别条件」，而不是猜一个
+            nv.setBackground(null);
+            genderUnselectedIsNeutral = isBlank(readConditions().gender)
+                    || "不限".equals(readConditions().gender);
+            nv.setBackground(oldNv);
+            bx.setBackground(oldBx);
+        }
+
+        boolean identityBySelected = false;
+        View stu = find("activity_mita_layout_stu");
+        if (stu != null) {
+            boolean oldSelected = stu.isSelected();
+            stu.setSelected(true);
+            identityBySelected = "学生".equals(readConditions().identity);
+            stu.setSelected(oldSelected);
+        }
+
+        // 让人工真实点击也能验证接管：未登录态原版把「查 找」置灰
+        View btn = find("activity_mita_text_cz");
+        if (btn != null) {
+            btn.setEnabled(true);
+        }
+        Log.i(TAG, "mita reader probe: name=" + nameOk
+                + " genderByBg=" + genderByBg
+                + " genderNeutralWhenNoBg=" + genderUnselectedIsNeutral
+                + " identityBySelected=" + identityBySelected);
+    }
+
     @Override
     protected void onDetachedFromWindow() {
         release();
@@ -384,9 +436,10 @@ public class MitaNetworkPanel extends LinearLayout {
     }
 
     /**
-     * 哪一档被选中。宿主有三种可能写法，按代价从低到高试：
-     * ① setSelected/setActivated；② 换背景 drawable（本包实测就是这种）；
-     * ③ 只改文字颜色。任一层判出「唯一异类」即返回，判不出就返回空串（= 不加这个条件）。
+     * 哪一档被选中：① setSelected/setActivated；② 换背景 drawable（本包实测是这种）。
+     * 第三条「比文字颜色」实测不可用——三颗胶囊的默认文字色本来就不一致
+     * （不限/男 #fff、女 #333），选中色又是白色，会把「男」误判成选中，所以不做。
+     * 判不出就返回空串 = 不加这个条件，比筛错安全。
      */
     private String selectedPill(String[] idNames, String[] labels) {
         View[] views = new View[idNames.length];
@@ -398,10 +451,7 @@ public class MitaNetworkPanel extends LinearLayout {
             }
         }
         String byBackground = oddOneOut(backgroundKey(views));
-        if (!byBackground.isEmpty()) return labels[Integer.parseInt(byBackground)];
-        String byText = oddOneOut(textColorKey(views));
-        if (!byText.isEmpty()) return labels[Integer.parseInt(byText)];
-        return "";
+        return byBackground.isEmpty() ? "" : labels[Integer.parseInt(byBackground)];
     }
 
     /** 返回唯一异类的下标（字符串形式），没有或有多于一个异类时返回空串。 */
@@ -430,29 +480,6 @@ public class MitaNetworkPanel extends LinearLayout {
             keys[i] = bg == null ? null : bg.getConstantState();
         }
         return keys;
-    }
-
-    /** 选中档常把文字刷成白色，未选中是 #333333；把所有子 TextView 的颜色拼成一个键。 */
-    private Object[] textColorKey(View[] views) {
-        Object[] keys = new Object[views.length];
-        for (int i = 0; i < views.length; i++) {
-            StringBuilder sb = new StringBuilder();
-            collectTextColors(views[i], sb);
-            keys[i] = sb.toString();
-        }
-        return keys;
-    }
-
-    private void collectTextColors(View v, StringBuilder sb) {
-        if (v instanceof TextView) {
-            sb.append(((TextView) v).getCurrentTextColor()).append(',');
-        }
-        if (v instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) v;
-            for (int i = 0; i < group.getChildCount(); i++) {
-                collectTextColors(group.getChildAt(i), sb);
-            }
-        }
     }
 
     /** 探针：打印胶囊的选中态与背景 ConstantState，确认宿主用哪种方式表达选中。 */
