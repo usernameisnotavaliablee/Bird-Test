@@ -234,3 +234,19 @@
 - 产物：`patch/out/qx-454-probe-roster.apk`，74,245,269 字节，SHA-256 `6561876e3be2bd5b29edce5b6c27f388b6a0cd9b098c53feba697897f3ecb8f4`，`classes7.dex` 143,552 字节；已核对产物 `MitaNew2Activity exported=false`（调试用的 `QX_DEBUG_EXPORT=1` 只用于模拟器直起，未进入该产物）。
 - 截图：`patch/out/evidence/mita-panel-final-20261211.png`（面板不再遮按钮、导航条内边距生效、行文字深色）。
 - 仍未做：真实账号下的第 1 层名单/多层扩展；`collectCachedOwnCourses` 主线程 IO；姓名框 `IME_ACTION_SEARCH` 是否与宿主 editor action 冲突（真机看是否有副作用）。
+
+## 2026-12-11 17:56 +0800 · 把本地课表缓存读取移出主线程
+
+- 审查遗留项（M5）收口：`collectCachedOwnCourses` 原在主线程做 20 周 × (`request`+`read`) 的加锁文件读 + 每文件 JSON 解析（实测 N≈20 时 50~150ms）。现改为 `loadOwnCoursesAndLayer1` 起 `mita-own-cache` 线程读进局部 `LinkedHashSet`/`HashMap`，读完整理回主线程合并后再走 `continueOwnCoursesOrFetch`，原主线程逻辑不变。
+- `extractCoursesFromScheduleJson` 从「直接写字段」改为「写调用方传入的集合」，三处调用点（缓存读、本人课表网络回包、扩展层里他人课表）同步调整。
+- 验证：`patch/build_probe.sh` 编译通过；模拟器装 debug 变体直起，面板正常渲染（demo 数据 4 人）。**该路径在模拟器上跑不到**：无登录态时 `startLayer1Load` 在 `j0.a` 检查处就返回，缓存读取分支不会执行，所以「后台线程读缓存」只有编译与静态检查保证，真机登录后才能实测。
+- 产物：`patch/out/qx-454-probe-roster.apk`，74,245,269 字节，SHA-256 `1b7c84bc5ef85a2ff56019c0d0f3d2dcdbbd73576633268f7c02aca00b3b1186`，`classes7.dex` 144,752 字节，已核对 `MitaNew2Activity exported=false`。
+
+### 仍未解决 / 无法在模拟器验证（如实记录，不当成已通过）
+
+1. **原版六条件的真实读取链路**：未登录态下宿主把姓名框/胶囊/「查 找」全置 `enabled=false`，无法制造条件变化；`selectedPill` 的三种判定只在 demo 注入下验证过「过滤逻辑」，没验证过「从页面读出条件」。真机登录后打开 `MitaNetworkPanel.DEBUG_LOG` 看 `mita pills`/`mita conditions` 两行即可确认。
+2. **胶囊选中态的第三种写法**（只改文字色）从未在真实宿主上出现，属兜底分支。
+3. **软键盘弹出时的自动收起**只有代码路径，没有真机键盘实测（模拟器该页输入被禁用）。
+4. **姓名框 `IME_ACTION_SEARCH`** 可能与宿主 native 设置的 editor action 冲突，只能真机看。
+5. **多层扩展的真实网络行为**（20 人分批、48 门上限、`errcode=-3` 限速）全部未实测，只有合成数据与预算推导。
+6. 「收起」后原版按钮是否可点、面板与宿主生命周期在真机上的表现（切后台/锁屏/换账号）未测。

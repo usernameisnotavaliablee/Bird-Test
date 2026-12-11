@@ -781,7 +781,34 @@ public class MitaNetworkPanel extends LinearLayout {
     }
 
     private void loadOwnCoursesAndLayer1(final int token) {
-        collectCachedOwnCourses();
+        final String school = schoolCode;
+        final String user = boundUserId;
+        final String type = userType;
+        final String semester = activeSemester;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final Set<String> ids = new LinkedHashSet<String>();
+                final Map<String, String> names = new HashMap<String, String>();
+                try {
+                    collectCachedOwnCourses(ids, names);
+                } catch (Throwable t) {
+                    Log.w(TAG, "mita local cache read failed", t);
+                }
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!isTokenActive(token)) return;
+                        ownCourseIds.addAll(ids);
+                        courseNames.putAll(names);
+                        continueOwnCoursesOrFetch(token);
+                    }
+                });
+            }
+        }, "mita-own-cache").start();
+    }
+
+    private void continueOwnCoursesOrFetch(final int token) {
         if (!ownCourseIds.isEmpty()) {
             beginLayer1Rosters(token);
             return;
@@ -801,7 +828,7 @@ public class MitaNetworkPanel extends LinearLayout {
                     public void run() {
                         if (!isTokenActive(token)) return;
                         String normalized = normalizeScheduleResponse(raw, selfId, "TEA".equals(userType));
-                        extractCoursesFromScheduleJson(normalized, ownCourseIds, true);
+                        extractCoursesFromScheduleJson(normalized, ownCourseIds, courseNames);
                         if (ownCourseIds.isEmpty()) {
                             setBusy(false);
                             summaryView.setText("学期 " + activeSemester + " 暂未查到本人教学班（请确认当前学期有课）");
@@ -831,7 +858,11 @@ public class MitaNetworkPanel extends LinearLayout {
         });
     }
 
-    private void collectCachedOwnCourses() {
+    /**
+     * 本地缓存读取：20 周 × (request+read) 是主线程 IO，放到 IO 线程执行，
+     * 结果写进传入的局部集合，由调用方在主线程合并。
+     */
+    private void collectCachedOwnCourses(Collection<String> targetIds, Map<String, String> targetNames) {
         Date now = new Date();
         Set<Integer> cachedWeeks = OwnTimetableStore.listCachedWeeks(
                 host, schoolCode, boundUserId, userType, activeSemester);
@@ -840,17 +871,18 @@ public class MitaNetworkPanel extends LinearLayout {
             OwnTimetableStore.Request slot = OwnTimetableStore.request(
                     host, schoolCode, boundUserId, userType, activeSemester, week.intValue());
             String json = OwnTimetableStore.read(host, slot, now);
-            extractCoursesFromScheduleJson(json, ownCourseIds, true);
+            extractCoursesFromScheduleJson(json, targetIds, targetNames);
         }
         OwnTimetableStore.Request weekZero = OwnTimetableStore.request(
                 host, schoolCode, boundUserId, userType, activeSemester, 0);
-        extractCoursesFromScheduleJson(OwnTimetableStore.read(host, weekZero, now), ownCourseIds, true);
+        extractCoursesFromScheduleJson(OwnTimetableStore.read(host, weekZero, now), targetIds, targetNames);
         OwnTimetableStore.Request today = OwnTimetableStore.today(
                 host, schoolCode, boundUserId, userType, activeSemester, now);
-        extractCoursesFromScheduleJson(OwnTimetableStore.read(host, today, now), ownCourseIds, true);
+        extractCoursesFromScheduleJson(OwnTimetableStore.read(host, today, now), targetIds, targetNames);
     }
 
-    private void extractCoursesFromScheduleJson(String json, Collection<String> targetCourseIds, boolean recordNames) {
+    private void extractCoursesFromScheduleJson(String json, Collection<String> targetCourseIds,
+                                                Map<String, String> targetNames) {
         if (isBlank(json) || !json.trim().startsWith("{")) return;
         try {
             JSONObject obj = new JSONObject(json);
@@ -863,10 +895,10 @@ public class MitaNetworkPanel extends LinearLayout {
                     String skbj = course.optString("skbj").trim();
                     if (isBlank(skbj)) continue;
                     targetCourseIds.add(skbj);
-                    if (recordNames && !courseNames.containsKey(skbj)) {
+                    if (targetNames != null && !targetNames.containsKey(skbj)) {
                         String kcmc = course.optString("kcmc").trim();
                         if (!isBlank(kcmc)) {
-                            courseNames.put(skbj, kcmc);
+                            targetNames.put(skbj, kcmc);
                         }
                     }
                 }
@@ -1279,7 +1311,7 @@ public class MitaNetworkPanel extends LinearLayout {
                                 if (!isTokenActive(token)) return;
                                 String normalized = normalizeScheduleResponse(raw, candidate.id, false);
                                 List<String> extracted = new ArrayList<String>();
-                                extractCoursesFromScheduleJson(normalized, extracted, true);
+                                extractCoursesFromScheduleJson(normalized, extracted, courseNames);
                                 if (!extracted.isEmpty()) {
                                     authorizedExpandedTotal++;
                                     for (String skbj : extracted) {

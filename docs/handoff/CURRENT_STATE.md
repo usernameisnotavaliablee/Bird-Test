@@ -19,7 +19,7 @@
 - 行视图改显式配色（姓名 `#1E2430` 16sp、副行 `#6B7280` 12sp、白底 + 1px 分隔线）。原缺陷：`simple_list_item_2` 取宿主主题的 `textColorPrimary`（白色），白底白字；且首行之后的复用视图漏设颜色。
 - 「查 找」接管有三条冗余路径：① 替换 `activity_mita_text_cz` 的点击监听（并在 600/2000 ms 各重设一次，压住宿主后设监听的可能）；② 给同一按钮挂 `OnTouchListener`（返回 false 不吞事件，点击监听被覆盖时仍能触发）；③ 姓名框 `activity_mita_edit_xm` 设 `IME_ACTION_SEARCH`，键盘动作键/回车同样触发。**必要**：该按钮在无条件/无会话时 `enabled=false`，此时任何监听都不会被派发，第二三条是针对性兜底。
 - 面板自身不依赖「查 找」：登录态就绪即自动拉第 1 层名单，滑块拖动即按跳扩展，点人直开课表。按钮只负责「按姓名筛 + 跳到滑块层数」。
-- 装机前自审（三路并行只读审查：正确性 / 真机 UX / 补丁侵入性）后返修 19 项，关键几条：① 面板高度改为按「原版「查 找」底边以下的剩余空间」与 45% 取小值，剩余 <120dp 自动收起、≥220dp 自动展开，小屏/键盘不再压住条件区；② 面板改挂到原版根 FrameLayout 的 `picker_rel` **之前**，入学年级滚轮不再被压住；③ 条件筛选记住 `lastConditions`，名单到齐后 `refreshFilter()` 重建，修掉「名单到达前读一次就永久失效」；④ 改条件不再触发网络扩展；⑤ 加载中拖滑块不再被丢弃；⑥ 每层超 20 人时分批续查、不再谎报「第 N 层完成」；⑦ 48 门上限的漏拉课程在摘要里报数；⑧ 条件监听改为 500ms 轮询，不再抢宿主 `OnTouchListener`；⑨ 胶囊选中态增加文字色兜底；⑩ PII 日志收进 `DEBUG_LOG=false`。
+- 装机前自审（三路并行只读审查：正确性 / 真机 UX / 补丁侵入性）后返修 19 项，关键几条：① 面板高度改为按「原版「查 找」底边以下的剩余空间」与 45% 取小值，剩余 <120dp 自动收起、≥220dp 自动展开，小屏/键盘不再压住条件区；② 面板改挂到原版根 FrameLayout 的 `picker_rel` **之前**，入学年级滚轮不再被压住；③ 条件筛选记住 `lastConditions`，名单到齐后 `refreshFilter()` 重建，修掉「名单到达前读一次就永久失效」；④ 改条件不再触发网络扩展；⑤ 加载中拖滑块不再被丢弃；⑥ 每层超 20 人时分批续查、不再谎报「第 N 层完成」；⑦ 48 门上限的漏拉课程在摘要里报数；⑧ 条件监听改为 500ms 轮询，不再抢宿主 `OnTouchListener`；⑨ 胶囊选中态增加文字色兜底；⑩ PII 日志收进 `DEBUG_LOG=false`；⑪ 本地课表缓存读取（20 周 × request+read）从主线程挪到 `mita-own-cache` 线程，读完回主线程合并。
 - 审查确认无问题：BFS 引擎在空名单/重复 id/自环/超深链下安全；集合全部主线程读写、worker 拿深拷贝，无竞态；无崩溃路径；`release()` 停干净；tag 判重不会重复挂载；`t9.g.a` 参数顺序正确；stub 与真 dex 签名一致。
 - 按钮挂载已实测：`adb shell am start … --ez qx_selftest true` 让宿主自己 `performClick()`，日志出 `mita original search -> network`，面板状态行不变（无数据时保留「未登录或缺少服务器配置」）。同一 hook 在真机上靠原版按钮自身的点击投递，机制与出事前一致。
 - 模拟器（非 root）实测：条件筛选四个组合（姓名/性别/专业/身份教师）摘要与状态行正确；几何实测面板顶 y≈1362 不遮「查 找」；收起/展开真点击有效。未验证：原版条件在未登录态被宿主置 `enabled=false`，六条件真实读取与「查 找」真实点击要在真机登录后开 `DEBUG_LOG` 看探针。
@@ -28,9 +28,9 @@
 
 ## 可直接安装的魔改 APK
 
-- 产物：`patch/out/qx-454-probe-roster.apk`（同步输出 `patch/out/qx-454-probe.apk`），74,245,269 字节，2026-12-11 01:00 +0800。
-- SHA-256：`6561876e3be2bd5b29edce5b6c27f388b6a0cd9b098c53feba697897f3ecb8f4`（含滑块档位修复、原版页内嵌、原版「查 找」接管、条件筛选与行配色，以及装机前自审的 19 项返修）。
-- 构建：官方 2.6.454 去壳扁平化 + 明文 DEX + 签名绕过 + 觅Ta门禁/名单补丁 + 原生首页/周课表缓存钩子 + `qx.mita` 同班关系网与 `qx.MitaNetworkActivity`（`classes7.dex` 143,552 字节）。
+- 产物：`patch/out/qx-454-probe-roster.apk`（同步输出 `patch/out/qx-454-probe.apk`），74,245,269 字节，2026-12-11 17:56 +0800。
+- SHA-256：`1b7c84bc5ef85a2ff56019c0d0f3d2dcdbbd73576633268f7c02aca00b3b1186`（含滑块档位修复、原版页内嵌、原版「查 找」接管、条件筛选与行配色、装机前自审 19 项返修，以及本地课表缓存读取移出主线程）。
+- 构建：官方 2.6.454 去壳扁平化 + 明文 DEX + 签名绕过 + 觅Ta门禁/名单补丁 + 原生首页/周课表缓存钩子 + `qx.mita` 同班关系网与 `qx.MitaNetworkActivity`（`classes7.dex` 144,752 字节）。
 - 验签：`apksigner verify --verbose` 通过 v1/v2/v3（`qx.keystore`）。本轮尚未在真机/模拟器安装启动 `MitaNetworkActivity` 或用有效账号联调后端。
 - 入口：只使用喜鹊儿原生的首页与周课表页面；不提供独立课表 Activity，不提供独立快捷页。
 - 明确核对：包内不存在 `qx.OfflineTimetableActivity`，Manifest 不存在 `android.app.shortcuts`；独立入口启动会返回 “Activity class … does not exist”。
